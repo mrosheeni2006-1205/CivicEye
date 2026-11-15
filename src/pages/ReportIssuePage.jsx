@@ -14,13 +14,11 @@ import {
 } from 'lucide-react';
 import { ImageUpload } from '../components/forms/ImageUpload';
 import { useComplaints } from '../context/ComplaintsContext';
-import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { CATEGORIES } from '../data/mockComplaints';
 
 export const ReportIssuePage = () => {
   const { addComplaint } = useComplaints();
-  const { user } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -109,7 +107,7 @@ export const ReportIssuePage = () => {
     return Object.keys(errs).length === 0;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!validate()) {
       showToast("Please fill in all required fields marked in red.", "warning");
@@ -117,9 +115,8 @@ export const ReportIssuePage = () => {
     }
 
     setIsSubmitting(true);
-
-    setTimeout(() => {
-      const created = addComplaint({
+    try {
+      const created = await addComplaint({
         title,
         category,
         description,
@@ -127,15 +124,15 @@ export const ReportIssuePage = () => {
         location,
         latitude,
         longitude,
-        priority,
-        reporterName: user?.name,
-        reporterEmail: user?.email
+        priority
       });
-
-      setIsSubmitting(false);
       showToast(`Complaint #${created.id} registered and queued for AI triage!`, "success", "Report Lodged");
       navigate('/my-complaints');
-    }, 900);
+    } catch (error) {
+      showToast(error.message, "error");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -396,4 +393,3 @@ export const ReportIssuePage = () => {
     </div>
   );
 };
-

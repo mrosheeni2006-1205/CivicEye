@@ -23,14 +23,15 @@ import { ActivityFeed } from '../components/dashboard/ActivityFeed';
 export const DashboardPage = () => {
   const { user } = useAuth();
   const { complaints, setSelectedComplaint } = useComplaints();
+  const myComplaints = complaints.filter((complaint) => complaint.reporter?.email === user?.email);
 
   // Calculate dynamic stats
-  const totalCount = complaints.length;
-  const pendingCount = complaints.filter(c => c.status === 'Submitted' || c.status === 'Under Review').length;
-  const inProgressCount = complaints.filter(c => c.status === 'In Progress' || c.status === 'Assigned').length;
-  const resolvedCount = complaints.filter(c => c.status === 'Resolved').length;
+  const totalCount = myComplaints.length;
+  const pendingCount = myComplaints.filter(c => c.status === 'Submitted' || c.status === 'Under Review').length;
+  const inProgressCount = myComplaints.filter(c => c.status === 'In Progress' || c.status === 'Assigned').length;
+  const resolvedCount = myComplaints.filter(c => c.status === 'Resolved').length;
 
-  const recentComplaints = complaints.slice(0, 5);
+  const recentComplaints = myComplaints.slice(0, 5);
 
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -203,4 +204,3 @@ export const DashboardPage = () => {
     </div>
   );
 };
-

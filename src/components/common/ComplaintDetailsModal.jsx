@@ -38,9 +38,13 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleStatusChange = (newStatus) => {
-    updateComplaintStatus(complaint.id, newStatus);
-    showToast(`Status updated to "${newStatus}"`, 'success');
+  const handleStatusChange = async (newStatus) => {
+    try {
+      await updateComplaintStatus(complaint.id, newStatus);
+      showToast(`Status updated to "${newStatus}"`, 'success');
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
   };
 
   const handleUpvote = () => {

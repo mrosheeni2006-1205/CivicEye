@@ -31,9 +31,9 @@ export const ProfilePage = () => {
   });
 
   const [notifications, setNotifications] = useState({
-    emailAlerts: true,
-    smsDispatches: false,
-    aiUpdates: true
+    emailAlerts: user?.notificationPrefs?.email ?? true,
+    smsDispatches: user?.notificationPrefs?.sms ?? false,
+    aiUpdates: user?.notificationPrefs?.aiUpdates ?? true
   });
 
   const handleChange = (e) => {
@@ -41,11 +41,33 @@ export const ProfilePage = () => {
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  const handleSubmit = (e) => {
+  const handleNotificationChange = async (key, value) => {
+    const updated = { ...notifications, [key]: value };
+    try {
+      await updateProfile({
+        notificationPrefs: {
+          email: updated.emailAlerts,
+          sms: updated.smsDispatches,
+          aiUpdates: updated.aiUpdates
+        }
+      });
+      setNotifications(updated);
+      showToast("Notification settings updated.", "success");
+    } catch (error) {
+      showToast(error.message, "error");
+    }
+  };
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    updateProfile(formData);
-    setIsEditing(false);
-    showToast("Citizen profile details updated successfully!", "success");
+    try {
+      const updatedUser = await updateProfile(formData);
+      setFormData((previous) => ({ ...previous, ...updatedUser }));
+      setIsEditing(false);
+      showToast("Citizen profile details updated successfully!", "success");
+    } catch (error) {
+      showToast(error.message, "error");
+    }
   };
 
   return (
@@ -268,10 +290,7 @@ export const ProfilePage = () => {
                 <input
                   type="checkbox"
                   checked={notifications.emailAlerts}
-                  onChange={(e) => {
-                    setNotifications(prev => ({ ...prev, emailAlerts: e.target.checked }));
-                    showToast("Notification settings updated.", "info");
-                  }}
+                  onChange={(e) => handleNotificationChange('emailAlerts', e.target.checked)}
                   className="w-4 h-4 rounded text-brand-600 focus:ring-brand-500"
                 />
               </label>
@@ -281,10 +300,7 @@ export const ProfilePage = () => {
                 <input
                   type="checkbox"
                   checked={notifications.smsDispatches}
-                  onChange={(e) => {
-                    setNotifications(prev => ({ ...prev, smsDispatches: e.target.checked }));
-                    showToast("Notification settings updated.", "info");
-                  }}
+                  onChange={(e) => handleNotificationChange('smsDispatches', e.target.checked)}
                   className="w-4 h-4 rounded text-brand-600 focus:ring-brand-500"
                 />
               </label>
@@ -294,10 +310,7 @@ export const ProfilePage = () => {
                 <input
                   type="checkbox"
                   checked={notifications.aiUpdates}
-                  onChange={(e) => {
-                    setNotifications(prev => ({ ...prev, aiUpdates: e.target.checked }));
-                    showToast("Notification settings updated.", "info");
-                  }}
+                  onChange={(e) => handleNotificationChange('aiUpdates', e.target.checked)}
                   className="w-4 h-4 rounded text-brand-600 focus:ring-brand-500"
                 />
               </label>
@@ -309,4 +322,3 @@ export const ProfilePage = () => {
     </div>
   );
 };
-

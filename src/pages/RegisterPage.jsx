@@ -45,17 +45,21 @@ export const RegisterPage = () => {
     return Object.keys(errs).length === 0;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!validate()) return;
 
     setIsSubmitting(true);
-    setTimeout(() => {
-      register({ name, email, password });
+    try {
+      await register({ name, email, password });
       setIsSubmitting(false);
       showToast("Account successfully registered! Welcome to CivicEye.", "success");
       navigate('/dashboard');
-    }, 600);
+    } catch (error) {
+      showToast(error.message, "error");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -217,4 +221,3 @@ export const RegisterPage = () => {
     </div>
   );
 };
-

@@ -44,6 +44,10 @@ export const ImageUpload = ({ imageUrl, onImageChange, onCategorySuggest, error 
       alert("Please upload an image file (JPG, PNG, WebP).");
       return;
     }
+    if (file.size > 10 * 1024 * 1024) {
+      alert("Please choose an image smaller than 10 MB.");
+      return;
+    }
 
     const reader = new FileReader();
     setIsScanning(true);
@@ -209,4 +213,3 @@ export const ImageUpload = ({ imageUrl, onImageChange, onCategorySuggest, error 
     </div>
   );
 };
-

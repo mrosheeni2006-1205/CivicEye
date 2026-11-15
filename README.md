@@ -63,17 +63,45 @@ CivicEye is a modern civic issue reporting and municipal management web applicat
 
 ## 🚀 Getting Started
 
-To run the application locally:
+To run the application locally, install the dependencies and start each service
+in a separate PowerShell terminal:
 
-```bash
-# 1. Install dependencies (already completed)
+```powershell
+# One-time setup from the repository root
 npm install
+cd backend
+py -3.14 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+Copy-Item .env.example .env
+```
 
-# 2. Start development server
+Set `DATABASE_URL` in `backend\.env` for your PostgreSQL server, then start:
+
+```powershell
+# Terminal 1: from the repository root, existing application API (port 3001)
+npm run server
+
+# Terminal 2: from the backend directory, FastAPI (port 8000)
+cd backend
+.\.venv\Scripts\Activate.ps1
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+
+# Terminal 3: from the repository root, frontend (port 3000)
+cd ..
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+Open [http://localhost:3000](http://localhost:3000). Vite proxies `/api/health` to FastAPI on port 8000 and all other `/api` requests to the existing Node API on port 3001. The FastAPI backend currently provides application and PostgreSQL health checks; authentication and complaint endpoints remain on the existing Node API. On first Node API run, it creates `.data/civiceye.json` to persist accounts and complaints; this local data file is git-ignored.
+
+The FastAPI Swagger documentation is available at [http://localhost:8000/docs](http://localhost:8000/docs). Its PostgreSQL health check requires a configured database in `backend/.env`.
+
+The demo account is seeded the first time the backend starts:
+
+- **Email**: `alex.morgan@civicmail.org`
+- **Password**: `CitySafe2024!`
+
+New citizen registrations, profile updates, issue reports, and status changes are stored by the backend. Passwords are stored as salted scrypt hashes.
 
 To create a production build:
 
@@ -88,4 +116,3 @@ npm run build
 - **Email**: `alex.morgan@civicmail.org`
 - **Password**: `CitySafe2024!`
 - *(A 1-click "Auto-fill Demo" button is available on the Login screen)*
-

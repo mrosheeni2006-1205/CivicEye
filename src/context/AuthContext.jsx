@@ -1,88 +1,89 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import { apiRequest, clearAuthToken, getAuthToken, saveAuthToken } from '../lib/api';
+import { useToast } from './ToastContext';
 
 const DEFAULT_USER = {
-  name: "Alex Morgan",
-  email: "alex.morgan@civicmail.org",
-  phone: "+1 (555) 234-5678",
-  ward: "Ward 7 - Metro Central",
-  address: "742 Evergreen Terrace, Sector 4",
-  avatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
-  joinDate: "October 2023",
-  citizenId: "CIV-8921-OK",
-  notificationPrefs: {
-    email: true,
-    sms: false,
-    aiUpdates: true
-  }
+  name: 'Alex Morgan',
+  email: 'alex.morgan@civicmail.org',
+  phone: '+1 (555) 234-5678',
+  ward: 'Ward 7 - Metro Central',
+  address: '742 Evergreen Terrace, Sector 4',
+  avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+  joinDate: 'October 2023',
+  citizenId: 'CIV-8921-OK',
+  notificationPrefs: { email: true, sms: false, aiUpdates: true }
 };
 
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem('civic_eye_user');
-      return saved ? JSON.parse(saved) : DEFAULT_USER;
-    } catch {
-      return DEFAULT_USER;
-    }
-  });
-
-  const [isAuthenticated, setIsAuthenticated] = useState(() => {
-    try {
-      return localStorage.getItem('civic_eye_auth') === 'true';
-    } catch {
-      return true; // Default logged in for interactive demo convenience
-    }
-  });
+  const [user, setUser] = useState(DEFAULT_USER);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [authLoading, setAuthLoading] = useState(Boolean(getAuthToken()));
+  const { showToast } = useToast();
 
   useEffect(() => {
-    if (user) {
-      localStorage.setItem('civic_eye_user', JSON.stringify(user));
-    }
-  }, [user]);
+    if (!getAuthToken()) return;
 
-  const login = (email, password, remember = true) => {
-    const loggedUser = {
-      ...user,
-      email: email || user.email,
-      name: email ? email.split('@')[0].replace('.', ' ').replace(/(^\w|\s\w)/g, m => m.toUpperCase()) : user.name
-    };
-    setUser(loggedUser);
-    setIsAuthenticated(true);
-    localStorage.setItem('civic_eye_auth', 'true');
-    return true;
-  };
+    apiRequest('/auth/me')
+      .then(({ user: currentUser }) => {
+        setUser(currentUser);
+        setIsAuthenticated(true);
+      })
+      .catch((error) => {
+        clearAuthToken();
+        console.error('Unable to restore the saved CivicEye session:', error);
+        showToast('Your saved session has expired. Please sign in again.', 'warning');
+      })
+      .finally(() => setAuthLoading(false));
+  }, [showToast]);
 
-  const register = ({ name, email, password }) => {
-    const newUser = {
-      ...DEFAULT_USER,
-      name: name || "New Citizen",
-      email: email || "citizen@civicmail.org",
-      citizenId: `CIV-${Math.floor(1000 + Math.random() * 9000)}-NW`,
-      joinDate: "November 2024"
-    };
-    setUser(newUser);
-    setIsAuthenticated(true);
-    localStorage.setItem('civic_eye_auth', 'true');
-    return true;
-  };
-
-  const updateProfile = (updatedFields) => {
-    setUser((prev) => {
-      const updated = { ...prev, ...updatedFields };
-      localStorage.setItem('civic_eye_user', JSON.stringify(updated));
-      return updated;
+  const login = async (email, password, remember = true) => {
+    const result = await apiRequest('/auth/login', {
+      method: 'POST',
+      body: { email, password }
     });
+    saveAuthToken(result.token, remember);
+    setUser(result.user);
+    setIsAuthenticated(true);
+    return result.user;
   };
 
-  const logout = () => {
-    setIsAuthenticated(false);
-    localStorage.removeItem('civic_eye_auth');
+  const register = async ({ name, email, password }) => {
+    const result = await apiRequest('/auth/register', {
+      method: 'POST',
+      body: { name, email, password }
+    });
+    saveAuthToken(result.token);
+    setUser(result.user);
+    setIsAuthenticated(true);
+    return result.user;
+  };
+
+  const updateProfile = async (updatedFields) => {
+    const result = await apiRequest('/auth/profile', {
+      method: 'PUT',
+      body: updatedFields
+    });
+    setUser(result.user);
+    return result.user;
+  };
+
+  const logout = async () => {
+    try {
+      await apiRequest('/auth/logout', { method: 'POST' });
+    } catch (error) {
+      console.error('Unable to end the CivicEye server session:', error);
+      showToast('Could not reach the server to end your session.', 'error');
+    } finally {
+      clearAuthToken();
+      setIsAuthenticated(false);
+      setUser(DEFAULT_USER);
+    }
   };
 
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated, login, register, updateProfile, logout }}>
+    <AuthContext.Provider value={{ user, isAuthenticated, authLoading, login, register, updateProfile, logout }}>
       {children}
     </AuthContext.Provider>
   );
@@ -95,4 +96,3 @@ export const useAuth = () => {
   }
   return context;
 };
-

@@ -21,9 +21,11 @@ import { SearchBar } from '../components/common/SearchBar';
 import { FilterDropdown } from '../components/common/FilterDropdown';
 import { ComplaintCard } from '../components/dashboard/ComplaintCard';
 import { CATEGORIES, STATUSES } from '../data/mockComplaints';
+import { useAuth } from '../context/AuthContext';
 
 export const MyComplaintsPage = () => {
   const { complaints, setSelectedComplaint } = useComplaints();
+  const { user } = useAuth();
 
   // Filters & Search
   const [searchQuery, setSearchQuery] = useState('');
@@ -34,6 +36,7 @@ export const MyComplaintsPage = () => {
 
   const filteredComplaints = useMemo(() => {
     return complaints.filter((item) => {
+      if (item.reporter?.email !== user?.email) return false;
       // Search matching title, id, location, or description
       const query = searchQuery.toLowerCase().trim();
       const matchesSearch = !query ||
@@ -54,7 +57,7 @@ export const MyComplaintsPage = () => {
       const dateB = new Date(b.reportedDate).getTime();
       return sortBy === 'newest' ? dateB - dateA : dateA - dateB;
     });
-  }, [complaints, searchQuery, selectedCategory, selectedStatus, sortBy]);
+  }, [complaints, user?.email, searchQuery, selectedCategory, selectedStatus, sortBy]);
 
   return (
     <div className="space-y-6">
@@ -260,4 +263,3 @@ export const MyComplaintsPage = () => {
     </div>
   );
 };
-

@@ -1,14 +1,19 @@
 import React, { useState } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { Sidebar } from '../components/dashboard/Sidebar';
 import { DashboardHeader } from '../components/dashboard/DashboardHeader';
 import { ComplaintDetailsModal } from '../components/common/ComplaintDetailsModal';
 import { useComplaints } from '../context/ComplaintsContext';
+import { useAuth } from '../context/AuthContext';
 
 export const DashboardLayout = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { selectedComplaint, setSelectedComplaint } = useComplaints();
+  const { isAuthenticated, authLoading } = useAuth();
   const location = useLocation();
+
+  if (authLoading) return null;
+  if (!isAuthenticated) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
 
   const getPageTitle = (path) => {
     switch (path) {
@@ -55,4 +60,3 @@ export const DashboardLayout = () => {
     </div>
   );
 };
-

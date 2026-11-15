@@ -7,6 +7,10 @@ export default defineConfig({
   server: {
     host: true,
     port: 3000,
-    open: false
+    open: false,
+    proxy: {
+      '/api/health': 'http://127.0.0.1:8000',
+      '/api': 'http://localhost:3001'
+    }
   }
 })

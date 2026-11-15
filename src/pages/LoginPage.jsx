@@ -34,17 +34,21 @@ export const LoginPage = () => {
     return Object.keys(errs).length === 0;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!validate()) return;
 
     setIsSubmitting(true);
-    setTimeout(() => {
-      login(email, password, rememberMe);
+    try {
+      await login(email, password, rememberMe);
       setIsSubmitting(false);
       showToast("Welcome back to CivicEye Citizen Portal!", "success");
       navigate('/dashboard');
-    }, 600);
+    } catch (error) {
+      showToast(error.message, "error");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleFillDemo = () => {
@@ -185,4 +189,3 @@ export const LoginPage = () => {
     </div>
   );
 };
-
