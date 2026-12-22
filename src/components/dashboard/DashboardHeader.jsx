@@ -108,23 +108,24 @@ export const DashboardHeader = ({ onOpenSidebar, title = 'Citizen Dashboard' }) 
           )}
         </div>
 
-        {/* User Profile Avatar Link */}
-        <Link
-          to="/profile"
-          className="flex items-center gap-2 p-1.5 rounded-xl border border-slate-200 hover:border-slate-300 hover:bg-slate-50 transition-all"
-        >
-          {user?.avatar ? (
-            <img
-              src={user.avatar}
-              alt={user?.name || 'User'}
-              className="w-8 h-8 rounded-lg object-cover"
-            />
-          ) : (
-            <div className="w-8 h-8 rounded-lg bg-navy-100 text-navy-700 flex items-center justify-center">
-              <User className="w-4 h-4" />
-            </div>
-          )}
-        </Link>
+        {!isAdmin && (
+          <Link
+            to="/profile"
+            className="flex items-center gap-2 p-1.5 rounded-xl border border-slate-200 hover:border-slate-300 hover:bg-slate-50 transition-all"
+          >
+            {user?.avatar ? (
+              <img
+                src={user.avatar}
+                alt={user?.name || 'User'}
+                className="w-8 h-8 rounded-lg object-cover"
+              />
+            ) : (
+              <div className="w-8 h-8 rounded-lg bg-navy-100 text-navy-700 flex items-center justify-center">
+                <User className="w-4 h-4" />
+              </div>
+            )}
+          </Link>
+        )}
       </div>
     </header>
   );

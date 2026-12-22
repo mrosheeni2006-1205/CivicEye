@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   X
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useComplaints } from '../context/ComplaintsContext';
 import { useToast } from '../context/ToastContext';
@@ -134,8 +135,13 @@ export const AdminDashboardPage = () => {
     selectedStatus !== 'All Statuses' ||
     selectedDepartment !== 'All Departments';
 
+  const verificationCandidates = sharedComplaints.filter((complaint) =>
+    complaint.status !== 'Resolved' &&
+    (complaint.status === 'In Progress' || complaint.afterRepairImageUrl)
+  );
+
   return (
-    <div className="space-y-6">
+    <div id="dashboard" className="space-y-6">
       {/* Admin Header Banner */}
       <div className="bg-gradient-to-r from-navy-900 via-navy-950 to-slate-900 rounded-3xl p-6 sm:p-8 text-white shadow-xl relative overflow-hidden flex flex-col md:flex-row md:items-center justify-between gap-5">
         <div className="space-y-2 max-w-2xl z-10">
@@ -173,7 +179,7 @@ export const AdminDashboardPage = () => {
       )}
 
       {/* A. Admin Overview KPI Cards (from actual database) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <div id="analytics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <StatCard
           title="Total Complaints"
           value={overviewLoading ? '—' : overview.total}
@@ -211,8 +217,35 @@ export const AdminDashboardPage = () => {
         />
       </div>
 
+      <section id="verification" className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h3 className="text-sm font-bold text-slate-900">AI Repair Verification</h3>
+          <p className="mt-1 text-xs text-slate-500">
+            {verificationCandidates.length} active complaint{verificationCandidates.length === 1 ? '' : 's'} ready for repair review.
+            Open a complaint to upload a repair photo, compare it with the original, and approve resolution.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {verificationCandidates[0] && (
+            <button
+              type="button"
+              onClick={() => setSelectedComplaint(verificationCandidates[0])}
+              className="rounded-lg bg-teal-600 px-3 py-2 text-xs font-semibold text-white hover:bg-teal-700"
+            >
+              Review next complaint
+            </button>
+          )}
+          <Link
+            to="/admin/duplicates"
+            className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Review possible duplicates
+          </Link>
+        </div>
+      </section>
+
       {/* B. Complaint Management Section */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-subtle overflow-hidden">
+      <div id="complaints" className="bg-white rounded-2xl border border-slate-200/90 shadow-subtle overflow-hidden">
         {/* Controls Header */}
         <div className="p-5 sm:p-6 border-b border-slate-100 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -238,44 +271,49 @@ export const AdminDashboardPage = () => {
             )}
           </div>
 
-          <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
-            <div className="flex-1 lg:max-w-md">
-              <SearchBar
-                value={searchQuery}
-                onChange={setSearchQuery}
-                placeholder="Search by ID, title, location, or reporter..."
-              />
-            </div>
+          <div id="departments" className="space-y-2">
+            <p className="text-[11px] text-slate-500">
+              Department Management: filter by department here, then select Manage on a complaint to assign or reassign it.
+            </p>
+            <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
+              <div className="flex-1 lg:max-w-md">
+                <SearchBar
+                  value={searchQuery}
+                  onChange={setSearchQuery}
+                  placeholder="Search by ID, title, location, or reporter..."
+                />
+              </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <FilterDropdown
-                label="Filter by category"
-                options={CATEGORIES}
-                value={selectedCategory}
-                onChange={setSelectedCategory}
-                icon={Filter}
-              />
-              <FilterDropdown
-                label="Filter by severity"
-                options={PRIORITIES}
-                value={selectedSeverity}
-                onChange={setSelectedSeverity}
-                icon={Filter}
-              />
-              <FilterDropdown
-                label="Filter by status"
-                options={STATUSES}
-                value={selectedStatus}
-                onChange={setSelectedStatus}
-                icon={Filter}
-              />
-              <FilterDropdown
-                label="Filter by department"
-                options={['All Departments', ...DEPARTMENTS]}
-                value={selectedDepartment}
-                onChange={setSelectedDepartment}
-                icon={Building2}
-              />
+              <div className="flex flex-wrap items-center gap-2.5">
+                <FilterDropdown
+                  label="Filter by category"
+                  options={CATEGORIES}
+                  value={selectedCategory}
+                  onChange={setSelectedCategory}
+                  icon={Filter}
+                />
+                <FilterDropdown
+                  label="Filter by severity"
+                  options={PRIORITIES}
+                  value={selectedSeverity}
+                  onChange={setSelectedSeverity}
+                  icon={Filter}
+                />
+                <FilterDropdown
+                  label="Filter by status"
+                  options={STATUSES}
+                  value={selectedStatus}
+                  onChange={setSelectedStatus}
+                  icon={Filter}
+                />
+                <FilterDropdown
+                  label="Filter by department"
+                  options={['All Departments', ...DEPARTMENTS]}
+                  value={selectedDepartment}
+                  onChange={setSelectedDepartment}
+                  icon={Building2}
+                />
+              </div>
             </div>
           </div>
         </div>

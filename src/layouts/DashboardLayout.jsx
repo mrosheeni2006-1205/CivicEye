@@ -9,11 +9,12 @@ import { useAuth } from '../context/AuthContext';
 export const DashboardLayout = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { selectedComplaint, setSelectedComplaint } = useComplaints();
-  const { isAuthenticated, authLoading } = useAuth();
+  const { isAuthenticated, isAdmin, authLoading } = useAuth();
   const location = useLocation();
 
   if (authLoading) return null;
   if (!isAuthenticated) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  if (isAdmin && location.pathname === '/dashboard') return <Navigate to="/admin" replace />;
 
   const getPageTitle = (path) => {
     switch (path) {

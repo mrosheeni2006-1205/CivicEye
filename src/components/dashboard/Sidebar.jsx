@@ -1,5 +1,5 @@
 import React from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { 
   LayoutDashboard, 
   PlusCircle, 
@@ -11,7 +11,8 @@ import {
   ChevronRight,
   ShieldCheck,
   X,
-  AlertTriangle
+  Building2,
+  BarChart3
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -20,6 +21,7 @@ export const Sidebar = ({ isOpen, onClose }) => {
   const { user, isAdmin, logout } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const handleLogout = () => {
     logout();
@@ -27,17 +29,28 @@ export const Sidebar = ({ isOpen, onClose }) => {
     navigate('/login');
   };
 
-  const navLinks = [
-    ...(isAdmin ? [{ to: '/admin', label: 'Admin Dashboard', icon: ShieldCheck }] : []),
-    { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { to: '/report', label: 'Report an Issue', icon: PlusCircle, highlight: true },
-    { to: '/my-complaints', label: 'My Complaints', icon: FileText },
-    { to: '/explore', label: 'Explore Issues', icon: Compass },
-    { to: '/profile', label: 'Profile', icon: User },
-    ...(user?.role === 'admin'
-      ? [{ to: '/admin/duplicates', label: 'Duplicate Review', icon: AlertTriangle }]
-      : []),
-  ];
+  const navLinks = isAdmin
+    ? [
+      { to: '/admin#dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { to: '/admin#complaints', label: 'All Complaints', icon: FileText },
+      { to: '/admin#departments', label: 'Department Management', icon: Building2 },
+      { to: '/admin#verification', label: 'AI Verification', icon: ShieldCheck },
+      { to: '/admin#analytics', label: 'Analytics', icon: BarChart3 }
+    ]
+    : [
+      { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { to: '/report', label: 'Report an Issue', icon: PlusCircle, highlight: true },
+      { to: '/my-complaints', label: 'My Complaints', icon: FileText },
+      { to: '/explore', label: 'Explore Issues', icon: Compass },
+      { to: '/profile', label: 'Profile', icon: User }
+    ];
+
+  const isLinkActive = (item) => {
+    if (!isAdmin) return location.pathname === item.to;
+    const targetHash = item.to.slice('/admin'.length);
+    return location.pathname === '/admin' &&
+      (location.hash === targetHash || (!location.hash && targetHash === '#dashboard'));
+  };
 
   return (
     <>
@@ -78,7 +91,7 @@ export const Sidebar = ({ isOpen, onClose }) => {
           </div>
 
           {/* Quick Action Button */}
-          <div className="p-4">
+          {!isAdmin && <div className="p-4">
             <NavLink
               to="/report"
               onClick={onClose}
@@ -87,7 +100,7 @@ export const Sidebar = ({ isOpen, onClose }) => {
               <PlusCircle className="w-4 h-4" />
               <span>Report New Issue</span>
             </NavLink>
-          </div>
+          </div>}
 
           {/* Nav Links */}
           <nav className="px-3 space-y-1">
@@ -98,13 +111,16 @@ export const Sidebar = ({ isOpen, onClose }) => {
                   key={item.to}
                   to={item.to}
                   onClick={onClose}
-                  className={({ isActive }) =>
-                    `flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                      isActive
-                        ? 'bg-navy-900 text-white shadow-xs'
-                        : 'text-slate-600 hover:bg-slate-50 hover:text-navy-950'
-                    }`
-                  }
+                  className={() => {
+                    const isActive = isLinkActive(item);
+                    return (
+                      `flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
+                        isActive
+                          ? 'bg-navy-900 text-white shadow-xs'
+                          : 'text-slate-600 hover:bg-slate-50 hover:text-navy-950'
+                      }`
+                    );
+                  }}
                 >
                   <div className="flex items-center gap-3">
                     <Icon className="w-4 h-4 flex-shrink-0" />

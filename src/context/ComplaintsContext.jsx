@@ -109,6 +109,19 @@ export const ComplaintsProvider = ({ children }) => {
     return result;
   }, []);
 
+  const verifyAdminRepair = useCallback(async (id) => {
+    const result = await apiRequest(`/admin/complaints/${encodeURIComponent(id)}/verify-repair`, {
+      method: 'POST'
+    });
+    setComplaints((previous) =>
+      dedupeComplaints(previous.map((item) => (item.id === id ? result.complaint : item)))
+    );
+    setSelectedComplaint((current) =>
+      current?.id === id ? result.complaint : current
+    );
+    return result;
+  }, []);
+
   const addComplaint = async (newIssue) => {
     const result = await apiRequest('/complaints', {
       method: 'POST',
@@ -153,7 +166,8 @@ export const ComplaintsProvider = ({ children }) => {
         fetchPublicStats,
         fetchAdminOverview,
         fetchAdminComplaints,
-        updateAdminComplaint
+        updateAdminComplaint,
+        verifyAdminRepair
       }}
     >
       {children}

@@ -119,6 +119,22 @@ existing database. Choose an email not already used by a citizen account, and
 keep the password private. The radius defaults to 100 metres; invalid
 non-positive values prevent the API from starting.
 
+## After-repair verification
+
+Administrators can upload a repair photo from complaint details and request a
+Gemini comparison with the citizen's original photo. The result is stored with
+the complaint and is advisory; an administrator must review it and explicitly
+approve resolution. The API rejects attempts to mark a complaint resolved
+without both photos, a saved verification result, and explicit approval.
+
+Set `GEMINI_API_KEY` in `backend/.env` (copy `backend/.env.example` as a starting
+point) and restart `npm run dev`. The key stays on the server and is never sent
+to the frontend. The Gemini model can return **Verified**, **Needs Attention**,
+or **Unable to Verify**; missing configuration, connectivity errors, and quota
+limits are reported to the administrator without generating a fallback result.
+Repair photos use the existing data-URL storage in `.data/civiceye.json` and are
+limited to JPG, PNG, or WebP files up to 10 MB.
+
 Run the automated duplicate detection and API persistence tests with:
 
 ```powershell

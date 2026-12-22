@@ -22,6 +22,10 @@ and a database named `civiceye`. For example:
 DATABASE_URL=postgresql+psycopg://postgres:your-password@localhost:5432/civiceye
 ```
 
+The main Node API also reads `GEMINI_API_KEY` from `backend/.env` for its
+administrator repair-photo verification endpoint. This key is never used by
+frontend code.
+
 Run the API from the `backend` directory:
 
 ```powershell
