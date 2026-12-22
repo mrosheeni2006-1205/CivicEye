@@ -93,6 +93,38 @@ The demo account is ensured on startup:
 
 New citizen registrations, profile updates, issue reports, and status changes are stored by the backend. Passwords are stored as salted scrypt hashes.
 
+## Duplicate complaint review
+
+When a citizen submits a complaint, the Node API checks unresolved complaints in
+the same category within 100 metres. It compares normalized description words
+and persists every possible match in the existing `.data/civiceye.json`
+database. Matching reports are never automatically rejected, deleted, or merged.
+The submitting citizen sees a comparison warning and can still continue.
+
+Administrators can confirm or reject a match, optionally add a note, and view
+prior decisions from **Duplicate Review** in the signed-in portal. Configure an
+administrator email and password and, optionally, a different matching radius
+before starting the app in PowerShell:
+
+```powershell
+$env:CIVICEYE_ADMIN_EMAIL = "moderator@example.org"
+$env:CIVICEYE_ADMIN_PASSWORD = "choose-a-unique-password-of-12+-chars"
+$env:CIVICEYE_DUPLICATE_RADIUS_METERS = "100"
+npm run dev
+```
+
+Sign in with the configured admin email and password to access the review page.
+The API provisions this admin account on startup and hashes the password in the
+existing database. Choose an email not already used by a citizen account, and
+keep the password private. The radius defaults to 100 metres; invalid
+non-positive values prevent the API from starting.
+
+Run the automated duplicate detection and API persistence tests with:
+
+```powershell
+npm test
+```
+
 To create a production build:
 
 ```bash

@@ -27,6 +27,8 @@ export const DashboardLayout = () => {
         return 'Explore Civic Issues';
       case '/profile':
         return 'Citizen Profile & Preferences';
+      case '/admin/duplicates':
+        return 'Duplicate Complaint Review';
       default:
         return 'CivicEye Portal';
     }

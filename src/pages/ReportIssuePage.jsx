@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { ImageUpload } from '../components/forms/ImageUpload';
 import { LocationPickerMap } from '../components/map/LocationPickerMap';
+import { Modal } from '../components/common/Modal';
 import { useComplaints } from '../context/ComplaintsContext';
 import { useToast } from '../context/ToastContext';
 import { useGeolocation } from '../hooks/useGeolocation';
@@ -20,7 +21,12 @@ import { CATEGORIES } from '../data/mockComplaints';
 import { DEFAULT_MAP_CENTER, isValidCoordinates } from '../lib/geo';
 
 export const ReportIssuePage = () => {
-  const { addComplaint, fetchNearbyComplaints, reverseGeocode } = useComplaints();
+  const {
+    addComplaint,
+    checkComplaintDuplicates,
+    fetchNearbyComplaints,
+    reverseGeocode
+  } = useComplaints();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const {
@@ -50,6 +56,8 @@ export const ReportIssuePage = () => {
   const [addressSource, setAddressSource] = useState('');
   const [nearbyDuplicates, setNearbyDuplicates] = useState([]);
   const [checkingNearby, setCheckingNearby] = useState(false);
+  const [possibleDuplicateMatches, setPossibleDuplicateMatches] = useState([]);
+  const [pendingSubmission, setPendingSubmission] = useState(null);
   const geocodeReqId = useRef(0);
   const autoAttemptedRef = useRef(false);
 
@@ -198,6 +206,20 @@ export const ReportIssuePage = () => {
     return Object.keys(errs).length === 0;
   };
 
+  const submitComplaint = async (issue) => {
+    const created = await addComplaint(issue);
+    if (created.possibleDuplicate) {
+      showToast(
+        'Your report was submitted. Similar reports were flagged for municipal review.',
+        'warning',
+        'Possible duplicate'
+      );
+    } else {
+      showToast(`Complaint #${created.id} registered with GPS coordinates!`, 'success', 'Report Lodged');
+    }
+    navigate('/my-complaints');
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!validate()) {
@@ -205,26 +227,62 @@ export const ReportIssuePage = () => {
       return;
     }
 
+    const issue = {
+      title,
+      category,
+      description,
+      imageUrl,
+      location,
+      latitude: Number(latitude),
+      longitude: Number(longitude),
+      locationAccuracy,
+      priority
+    };
+
     setIsSubmitting(true);
     try {
-      const created = await addComplaint({
-        title,
-        category,
-        description,
-        imageUrl,
-        location,
-        latitude: Number(latitude),
-        longitude: Number(longitude),
-        locationAccuracy,
-        priority
-      });
-      showToast(`Complaint #${created.id} registered with GPS coordinates!`, 'success', 'Report Lodged');
-      navigate('/my-complaints');
+      let result;
+      try {
+        result = await checkComplaintDuplicates(issue);
+      } catch (error) {
+        console.error('Unable to run the pre-submission duplicate check:', error);
+        showToast(
+          'Similar reports could not be checked before submission. The server will still check your report.',
+          'warning'
+        );
+        await submitComplaint(issue);
+        return;
+      }
+      if (result.possibleDuplicates?.length) {
+        setPendingSubmission(issue);
+        setPossibleDuplicateMatches(result.possibleDuplicates);
+        return;
+      }
+      await submitComplaint(issue);
     } catch (error) {
       showToast(error.message, 'error');
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const handleContinueSubmission = async () => {
+    if (!pendingSubmission) return;
+    setPossibleDuplicateMatches([]);
+    setIsSubmitting(true);
+    try {
+      await submitComplaint(pendingSubmission);
+      setPendingSubmission(null);
+    } catch (error) {
+      showToast(error.message, 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const dismissDuplicateWarning = () => {
+    setPossibleDuplicateMatches([]);
+    setPendingSubmission(null);
   };
 
   const hasCoords = isValidCoordinates(latitude, longitude);
@@ -577,6 +635,78 @@ export const ReportIssuePage = () => {
           </button>
         </div>
       </form>
+
+      <Modal
+        isOpen={possibleDuplicateMatches.length > 0}
+        onClose={dismissDuplicateWarning}
+        title="A similar issue may already be reported"
+        subtitle="Please compare these nearby reports before continuing."
+        maxWidth="max-w-3xl"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600">
+            We found {possibleDuplicateMatches.length} open report
+            {possibleDuplicateMatches.length === 1 ? '' : 's'} in the same category nearby.
+            You can review your details or submit anyway if you have additional information.
+          </p>
+          <div className="space-y-3">
+            {possibleDuplicateMatches.map((match) => (
+              <article
+                key={match.id}
+                className="grid grid-cols-1 sm:grid-cols-[112px_1fr] gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3"
+              >
+                {match.imageUrl ? (
+                  <img
+                    src={match.imageUrl}
+                    alt={`Reported issue ${match.id}`}
+                    className="h-28 w-full rounded-lg object-cover bg-slate-200"
+                  />
+                ) : (
+                  <div className="h-28 rounded-lg bg-slate-200 flex items-center justify-center text-xs text-slate-500">
+                    No photo
+                  </div>
+                )}
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs font-bold text-navy-900">{match.id}</span>
+                    <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-700">
+                      {match.distanceText} away
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      {Math.round(match.descriptionSimilarity * 100)}% description similarity
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-bold text-slate-900">{match.title}</h3>
+                  <p className="text-xs font-semibold text-navy-700">
+                    {match.category} · {match.status}
+                  </p>
+                  <p className="text-xs leading-relaxed text-slate-600">{match.description}</p>
+                  <p className="text-xs text-slate-500">
+                    {match.location} · {Number(match.latitude).toFixed(5)}, {Number(match.longitude).toFixed(5)}
+                  </p>
+                </div>
+              </article>
+            ))}
+          </div>
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={dismissDuplicateWarning}
+              className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Review my report
+            </button>
+            <button
+              type="button"
+              onClick={handleContinueSubmission}
+              disabled={isSubmitting}
+              className="rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-teal-700 disabled:opacity-60"
+            >
+              {isSubmitting ? 'Submitting…' : 'Submit anyway'}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

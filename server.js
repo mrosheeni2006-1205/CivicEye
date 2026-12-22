@@ -12,13 +12,31 @@ import {
   isValidCoordinates,
   parseCoordinate
 } from './src/lib/geo.js';
+import { detectPossibleDuplicates } from './src/lib/duplicateDetection.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const DB_PATH = resolve(process.env.CIVICEYE_DB_PATH || resolve(ROOT, '.data', 'civiceye.json'));
 const PORT = Number(process.env.API_PORT) || 3001;
+const ADMIN_EMAIL = String(process.env.CIVICEYE_ADMIN_EMAIL || '').trim().toLowerCase();
+const ADMIN_PASSWORD = String(process.env.CIVICEYE_ADMIN_PASSWORD || '');
+const DEFAULT_DUPLICATE_RADIUS_METERS = 100;
+const configuredDuplicateRadius = process.env.CIVICEYE_DUPLICATE_RADIUS_METERS;
+const DUPLICATE_RADIUS_METERS = configuredDuplicateRadius === undefined
+  ? DEFAULT_DUPLICATE_RADIUS_METERS
+  : Number(configuredDuplicateRadius);
 const MAX_BODY_BYTES = 15 * 1024 * 1024;
 const sessions = new Map();
 const reverseGeocodeCache = new Map();
+
+if (!Number.isFinite(DUPLICATE_RADIUS_METERS) || DUPLICATE_RADIUS_METERS <= 0) {
+  throw new Error('CIVICEYE_DUPLICATE_RADIUS_METERS must be a positive number.');
+}
+if (Boolean(ADMIN_EMAIL) !== Boolean(ADMIN_PASSWORD)) {
+  throw new Error('Set both CIVICEYE_ADMIN_EMAIL and CIVICEYE_ADMIN_PASSWORD to enable admin review.');
+}
+if (ADMIN_PASSWORD && ADMIN_PASSWORD.length < 12) {
+  throw new Error('CIVICEYE_ADMIN_PASSWORD must contain at least 12 characters.');
+}
 
 const DEFAULT_USER = {
   name: 'Alex Morgan',
@@ -112,6 +130,31 @@ const send = (response, status, payload) => {
   response.end(JSON.stringify(payload));
 };
 
+const serializeDuplicateMatch = ({
+  matchedComplaint,
+  distanceMeters,
+  distanceText,
+  categoryMatch,
+  descriptionSimilarity,
+  reason
+}) => ({
+  id: matchedComplaint.id,
+  title: matchedComplaint.title,
+  category: matchedComplaint.category,
+  description: matchedComplaint.description,
+  location: matchedComplaint.location,
+  latitude: matchedComplaint.latitude,
+  longitude: matchedComplaint.longitude,
+  imageUrl: matchedComplaint.imageUrl || '',
+  status: matchedComplaint.status,
+  reportedDate: matchedComplaint.reportedDate,
+  distanceMeters,
+  distanceText,
+  categoryMatch,
+  descriptionSimilarity,
+  reason
+});
+
 const readBody = (request) => new Promise((resolveBody, reject) => {
   let size = 0;
   const chunks = [];
@@ -154,11 +197,16 @@ const initialize = async () => {
     if (!Array.isArray(database.users) || !Array.isArray(database.complaints)) {
       throw new Error('Stored database has an invalid shape');
     }
+    if (!Array.isArray(database.duplicateFlags)) {
+      database.duplicateFlags = [];
+      shouldPersist = true;
+    }
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
     database = {
       users: [],
-      complaints: structuredClone(INITIAL_COMPLAINTS)
+      complaints: structuredClone(INITIAL_COMPLAINTS),
+      duplicateFlags: []
     };
     shouldPersist = true;
   }
@@ -167,9 +215,43 @@ const initialize = async () => {
     const salt = randomBytes(16).toString('hex');
     database.users.push({
       ...DEFAULT_USER,
+      role: 'citizen',
       salt,
       passwordHash: passwordHash('CitySafe2024!', salt)
     });
+    shouldPersist = true;
+  }
+
+  for (const user of database.users) {
+    if (!user.role) {
+      user.role = 'citizen';
+      shouldPersist = true;
+    }
+  }
+
+  if (ADMIN_EMAIL) {
+    let admin = database.users.find((user) => user.email.toLowerCase() === ADMIN_EMAIL);
+    if (admin && admin.role !== 'admin') {
+      throw new Error(
+        'CIVICEYE_ADMIN_EMAIL is already used by a citizen account. Choose a separate admin email.'
+      );
+    }
+    if (!admin) {
+      admin = {
+        ...DEFAULT_USER,
+        name: 'CivicEye Administrator',
+        email: ADMIN_EMAIL,
+        phone: '',
+        ward: 'Municipal Administration',
+        address: '',
+        citizenId: 'CIV-ADMIN',
+        role: 'admin'
+      };
+      database.users.push(admin);
+    }
+    const salt = randomBytes(16).toString('hex');
+    admin.salt = salt;
+    admin.passwordHash = passwordHash(ADMIN_PASSWORD, salt);
     shouldPersist = true;
   }
 
@@ -189,6 +271,42 @@ const requireUser = (request, response) => {
   if (!user) send(response, 401, { error: 'Please sign in to continue.' });
   return user;
 };
+
+const requireAdmin = (request, response) => {
+  const user = requireUser(request, response);
+  if (!user) return null;
+  if (!ADMIN_EMAIL || user.role !== 'admin' || user.email.toLowerCase() !== ADMIN_EMAIL) {
+    send(response, 403, { error: 'Administrator access is required.' });
+    return null;
+  }
+  return user;
+};
+
+const toAdminComplaint = (complaint) => complaint
+  ? {
+    id: complaint.id,
+    title: complaint.title,
+    category: complaint.category,
+    description: complaint.description,
+    location: complaint.location,
+    latitude: complaint.latitude,
+    longitude: complaint.longitude,
+    imageUrl: complaint.imageUrl || '',
+    status: complaint.status,
+    reportedDate: complaint.reportedDate,
+    reporter: { name: complaint.reporter?.name || 'CivicEye Citizen' }
+  }
+  : null;
+
+const getDuplicateFlagDetails = (flag) => ({
+  ...flag,
+  complaint: toAdminComplaint(
+    database.complaints.find((complaint) => complaint.id === flag.complaintId)
+  ),
+  matchedComplaint: toAdminComplaint(
+    database.complaints.find((complaint) => complaint.id === flag.matchedComplaintId)
+  )
+});
 
 const server = createServer(async (request, response) => {
   try {
@@ -232,6 +350,7 @@ const server = createServer(async (request, response) => {
         ...DEFAULT_USER,
         name: String(name).trim(),
         email: normalizedEmail,
+        role: 'citizen',
         citizenId: `CIV-${Math.floor(1000 + Math.random() * 9000)}-NW`,
         joinDate: new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
         salt,
@@ -355,6 +474,86 @@ const server = createServer(async (request, response) => {
       return;
     }
 
+    if (method === 'POST' && route === '/api/complaints/duplicates/check') {
+      const user = requireUser(request, response);
+      if (!user) return;
+      const issue = await readBody(request);
+      if (
+        !String(issue.title || '').trim() ||
+        !String(issue.description || '').trim() ||
+        !String(issue.category || '').trim()
+      ) {
+        send(response, 400, { error: 'Title, category, and description are required.' });
+        return;
+      }
+      if (!isValidCoordinates(issue.latitude, issue.longitude)) {
+        send(response, 400, { error: 'Valid GPS coordinates are required to check for duplicates.' });
+        return;
+      }
+      const matches = detectPossibleDuplicates(issue, database.complaints, {
+        radiusMeters: DUPLICATE_RADIUS_METERS
+      }).map(serializeDuplicateMatch);
+      send(response, 200, {
+        radiusMeters: DUPLICATE_RADIUS_METERS,
+        possibleDuplicates: matches
+      });
+      return;
+    }
+
+    if (method === 'GET' && route === '/api/admin/duplicate-flags') {
+      const user = requireAdmin(request, response);
+      if (!user) return;
+      const requestedStatus = (url.searchParams.get('status') || 'pending').trim().toLowerCase();
+      const allowedStatuses = ['pending', 'confirmed', 'rejected'];
+      if (requestedStatus !== 'all' && !allowedStatuses.includes(requestedStatus)) {
+        send(response, 400, { error: 'Status must be pending, confirmed, rejected, or all.' });
+        return;
+      }
+      const flags = database.duplicateFlags
+        .filter((flag) => requestedStatus === 'all' || flag.status === requestedStatus)
+        .map(getDuplicateFlagDetails);
+      send(response, 200, { flags, total: flags.length });
+      return;
+    }
+
+    const duplicateReviewMatch = route.match(/^\/api\/admin\/duplicate-flags\/([^/]+)$/);
+    if (method === 'PATCH' && duplicateReviewMatch) {
+      const user = requireAdmin(request, response);
+      if (!user) return;
+      const flag = database.duplicateFlags.find(
+        (entry) => entry.id === decodeURIComponent(duplicateReviewMatch[1])
+      );
+      if (!flag) {
+        send(response, 404, { error: 'Duplicate flag not found.' });
+        return;
+      }
+      if (flag.status !== 'pending') {
+        send(response, 409, { error: 'This duplicate match has already been reviewed.' });
+        return;
+      }
+      const { decision, note = '' } = await readBody(request);
+      if (!['confirmed', 'rejected'].includes(decision)) {
+        send(response, 400, { error: 'Decision must be confirmed or rejected.' });
+        return;
+      }
+      if (typeof note !== 'string' || note.length > 1000) {
+        send(response, 400, { error: 'Review note must be 1000 characters or fewer.' });
+        return;
+      }
+
+      const review = {
+        decision,
+        note: note.trim(),
+        reviewedAt: new Date().toISOString(),
+        reviewedBy: { name: user.name, email: user.email }
+      };
+      flag.status = decision;
+      flag.reviewHistory = [...(flag.reviewHistory || []), review];
+      await persist();
+      send(response, 200, { flag: getDuplicateFlagDetails(flag) });
+      return;
+    }
+
     if (method === 'GET' && route === '/api/geocode/reverse') {
       const lat = parseCoordinate(url.searchParams.get('lat'));
       const lng = parseCoordinate(url.searchParams.get('lng'));
@@ -431,9 +630,32 @@ const server = createServer(async (request, response) => {
       while (database.complaints.some((entry) => entry.id === complaint.id)) {
         complaint.id = `CE-${new Date().getFullYear()}-${Math.floor(8900 + Math.random() * 1000)}`;
       }
+      const duplicateMatches = detectPossibleDuplicates(complaint, database.complaints, {
+        radiusMeters: DUPLICATE_RADIUS_METERS
+      });
+      const duplicateFlags = duplicateMatches.map((match) => ({
+        id: `DF-${randomUUID()}`,
+        complaintId: complaint.id,
+        matchedComplaintId: match.matchedComplaint.id,
+        distanceMeters: match.distanceMeters,
+        category: match.matchedComplaint.category,
+        categoryMatch: match.categoryMatch,
+        descriptionSimilarity: match.descriptionSimilarity,
+        reason: match.reason,
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+        reviewHistory: []
+      }));
+      complaint.possibleDuplicate = duplicateFlags.length > 0;
+      complaint.duplicateFlagIds = duplicateFlags.map((flag) => flag.id);
+      complaint.aiAnalysis.duplicateDetected = complaint.possibleDuplicate;
       database.complaints.unshift(complaint);
+      database.duplicateFlags.unshift(...duplicateFlags);
       await persist();
-      send(response, 201, { complaint });
+      send(response, 201, {
+        complaint,
+        possibleDuplicates: duplicateMatches.map(serializeDuplicateMatch)
+      });
       return;
     }
 

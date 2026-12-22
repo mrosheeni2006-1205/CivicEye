@@ -17,6 +17,7 @@ import { ReportIssuePage } from './pages/ReportIssuePage';
 import { MyComplaintsPage } from './pages/MyComplaintsPage';
 import { ExploreIssuesPage } from './pages/ExploreIssuesPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { AdminDuplicateReviewsPage } from './pages/AdminDuplicateReviewsPage';
 
 export function App() {
   return (
@@ -39,6 +40,7 @@ export function App() {
                 <Route path="/my-complaints" element={<MyComplaintsPage />} />
                 <Route path="/explore" element={<ExploreIssuesPage />} />
                 <Route path="/profile" element={<ProfilePage />} />
+                <Route path="/admin/duplicates" element={<AdminDuplicateReviewsPage />} />
               </Route>
 
               {/* Fallback route */}
