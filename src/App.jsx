@@ -19,6 +19,7 @@ import { ExploreIssuesPage } from './pages/ExploreIssuesPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { useAuth } from './context/AuthContext';
+import { AdminDuplicateReviewsPage } from './pages/AdminDuplicateReviewsPage';
 
 const AdminRoute = ({ children }) => {
   const { isAuthenticated, isAdmin, authLoading } = useAuth();
@@ -27,7 +28,6 @@ const AdminRoute = ({ children }) => {
   if (!isAdmin) return <Navigate to="/dashboard" replace />;
   return children;
 };
-
 export function App() {
   return (
     <BrowserRouter>
@@ -57,6 +57,7 @@ export function App() {
                     </AdminRoute>
                   }
                 />
+                <Route path="/admin/duplicates" element={<AdminDuplicateReviewsPage />} />
               </Route>
 
               {/* Fallback route */}

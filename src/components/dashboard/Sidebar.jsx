@@ -10,7 +10,8 @@ import {
   Eye, 
   ChevronRight,
   ShieldCheck,
-  X
+  X,
+  AlertTriangle
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -33,6 +34,9 @@ export const Sidebar = ({ isOpen, onClose }) => {
     { to: '/my-complaints', label: 'My Complaints', icon: FileText },
     { to: '/explore', label: 'Explore Issues', icon: Compass },
     { to: '/profile', label: 'Profile', icon: User },
+    ...(user?.role === 'admin'
+      ? [{ to: '/admin/duplicates', label: 'Duplicate Review', icon: AlertTriangle }]
+      : []),
   ];
 
   return (

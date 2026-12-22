@@ -68,6 +68,13 @@ export const ComplaintsProvider = ({ children }) => {
     return apiRequest(`/complaints/nearby${buildQueryString(params)}`);
   }, []);
 
+  const checkComplaintDuplicates = useCallback(async (issue) => {
+    return apiRequest('/complaints/duplicates/check', {
+      method: 'POST',
+      body: issue
+    });
+  }, []);
+
   const fetchHotspots = useCallback(async (params = {}) => {
     return apiRequest(`/complaints/hotspots${buildQueryString(params)}`);
   }, []);
@@ -140,6 +147,7 @@ export const ComplaintsProvider = ({ children }) => {
         refreshComplaints,
         fetchFilteredComplaints,
         fetchNearbyComplaints,
+        checkComplaintDuplicates,
         fetchHotspots,
         reverseGeocode,
         fetchPublicStats,
