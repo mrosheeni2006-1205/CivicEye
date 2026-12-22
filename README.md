@@ -63,40 +63,30 @@ CivicEye is a modern civic issue reporting and municipal management web applicat
 
 ## 🚀 Getting Started
 
-To run the application locally, install the dependencies and start each service
-in a separate PowerShell terminal:
+Install the frontend dependencies from the repository root and start the
+frontend and authentication API together:
 
 ```powershell
-# One-time setup from the repository root
 npm install
-cd backend
-py -3.14 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-Copy-Item .env.example .env
-```
-
-Set `DATABASE_URL` in `backend\.env` for your PostgreSQL server, then start:
-
-```powershell
-# Terminal 1: from the repository root, existing application API (port 3001)
-npm run server
-
-# Terminal 2: from the backend directory, FastAPI (port 8000)
-cd backend
-.\.venv\Scripts\Activate.ps1
-python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-
-# Terminal 3: from the repository root, frontend (port 3000)
-cd ..
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Vite proxies `/api/health` to FastAPI on port 8000 and all other `/api` requests to the existing Node API on port 3001. The FastAPI backend currently provides application and PostgreSQL health checks; authentication and complaint endpoints remain on the existing Node API. On first Node API run, it creates `.data/civiceye.json` to persist accounts and complaints; this local data file is git-ignored.
+Open [http://localhost:3000](http://localhost:3000). The `dev` command starts
+the Node API on port 3001, waits for its health check, and then starts Vite on
+port 3000. Vite proxies API requests, including authentication and health
+checks, to the Node API. The API stores accounts and complaints in the
+git-ignored `.data/civiceye.json` file and adds the demo account if it is
+missing without replacing existing accounts.
 
-The FastAPI Swagger documentation is available at [http://localhost:8000/docs](http://localhost:8000/docs). Its PostgreSQL health check requires a configured database in `backend/.env`.
+If the default ports are already in use, set `API_PORT` and `VITE_PORT` before
+running `npm run dev`; the proxy follows `API_PORT`.
 
-The demo account is seeded the first time the backend starts:
+The separate FastAPI backend is optional for the frontend and authentication
+flow. Its Swagger documentation is available at
+[http://localhost:8000/docs](http://localhost:8000/docs); its PostgreSQL health
+check requires a configured database in `backend/.env`.
+
+The demo account is ensured on startup:
 
 - **Email**: `alex.morgan@civicmail.org`
 - **Password**: `CitySafe2024!`

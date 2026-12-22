@@ -5,12 +5,21 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { INITIAL_COMPLAINTS } from './src/data/mockComplaints.js';
 import { createComplaintRecord } from './src/data/complaintFactory.js';
+import {
+  computeHotspots,
+  formatDistance,
+  haversineDistanceKm,
+  isValidCoordinates,
+  parseCoordinate
+} from './src/lib/geo.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const DB_PATH = resolve(process.env.CIVICEYE_DB_PATH || resolve(ROOT, '.data', 'civiceye.json'));
 const PORT = Number(process.env.API_PORT) || 3001;
 const MAX_BODY_BYTES = 15 * 1024 * 1024;
 const sessions = new Map();
+const reverseGeocodeCache = new Map();
+
 const DEFAULT_USER = {
   name: 'Alex Morgan',
   email: 'alex.morgan@civicmail.org',
@@ -22,12 +31,78 @@ const DEFAULT_USER = {
   citizenId: 'CIV-8921-OK',
   notificationPrefs: { email: true, sms: false, aiUpdates: true }
 };
+
 const VALID_STATUSES = ['Submitted', 'Under Review', 'Assigned', 'In Progress', 'Resolved'];
 
 const passwordHash = (password, salt) =>
   scryptSync(password, salt, 64).toString('hex');
 
 const publicUser = ({ passwordHash: _hash, salt: _salt, ...user }) => user;
+
+const sanitizeComplaint = (complaint, user) =>
+  user
+    ? complaint
+    : {
+      ...complaint,
+      reporter: { name: complaint.reporter?.name || 'CivicEye Citizen' }
+    };
+
+const filterComplaints = (complaints, searchParams) => {
+  const category = (searchParams.get('category') || '').trim();
+  const priority = (searchParams.get('priority') || '').trim();
+  const status = (searchParams.get('status') || '').trim();
+  const query = (searchParams.get('search') || '').trim().toLowerCase();
+
+  const lat = parseCoordinate(searchParams.get('lat'));
+  const lng = parseCoordinate(searchParams.get('lng'));
+  const hasOrigin = isValidCoordinates(lat, lng);
+  const rawRadius = parseCoordinate(searchParams.get('radiusKm'));
+  const radiusKm = rawRadius !== null && rawRadius > 0 ? Math.min(rawRadius, 500) : null;
+  const sort = (searchParams.get('sort') || '').trim().toLowerCase();
+
+  let results = complaints.filter((item) => {
+    const matchesCategory = !category || category === 'All Categories' || item.category === category;
+    const matchesPriority = !priority || priority === 'All Priorities' || item.priority === priority;
+    const matchesStatus = !status || status === 'All Statuses' || item.status === status;
+    const matchesSearch = !query ||
+      String(item.title || '').toLowerCase().includes(query) ||
+      String(item.id || '').toLowerCase().includes(query) ||
+      String(item.location || '').toLowerCase().includes(query) ||
+      String(item.category || '').toLowerCase().includes(query);
+
+    return matchesCategory && matchesPriority && matchesStatus && matchesSearch;
+  });
+
+  if (hasOrigin) {
+    results = results.map((item) => {
+      const distanceKm = haversineDistanceKm(lat, lng, item.latitude, item.longitude);
+      return {
+        ...item,
+        distanceKm: distanceKm !== null ? Number(distanceKm.toFixed(3)) : null,
+        distanceText: distanceKm !== null ? formatDistance(distanceKm) : ''
+      };
+    });
+
+    if (radiusKm !== null) {
+      results = results.filter((item) => item.distanceKm !== null && item.distanceKm <= radiusKm);
+    }
+
+    if (radiusKm !== null || sort === 'nearest') {
+      results.sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
+    }
+  }
+
+  return results;
+};
+
+const formatNominatimAddress = (data) => {
+  const addr = data?.address || {};
+  const street = [addr.house_number, addr.road || addr.pedestrian || addr.footway].filter(Boolean).join(' ');
+  const area = addr.neighbourhood || addr.suburb || addr.quarter || addr.city_district || '';
+  const city = addr.city || addr.town || addr.village || addr.municipality || addr.county || '';
+  const compact = [street, area, city].filter(Boolean).join(', ');
+  return compact || data?.display_name || '';
+};
 
 const send = (response, status, payload) => {
   response.writeHead(status, {
@@ -73,6 +148,7 @@ const persist = () => {
 
 const initialize = async () => {
   await mkdir(dirname(DB_PATH), { recursive: true });
+  let shouldPersist = false;
   try {
     database = JSON.parse(await readFile(DB_PATH, 'utf8'));
     if (!Array.isArray(database.users) || !Array.isArray(database.complaints)) {
@@ -80,17 +156,24 @@ const initialize = async () => {
     }
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
-    const salt = randomBytes(16).toString('hex');
     database = {
-      users: [{
-        ...DEFAULT_USER,
-        salt,
-        passwordHash: passwordHash('CitySafe2024!', salt)
-      }],
+      users: [],
       complaints: structuredClone(INITIAL_COMPLAINTS)
     };
-    await persist();
+    shouldPersist = true;
   }
+
+  if (!database.users.some((user) => user.email === DEFAULT_USER.email)) {
+    const salt = randomBytes(16).toString('hex');
+    database.users.push({
+      ...DEFAULT_USER,
+      salt,
+      passwordHash: passwordHash('CitySafe2024!', salt)
+    });
+    shouldPersist = true;
+  }
+
+  if (shouldPersist) await persist();
 };
 
 let database;
@@ -211,14 +294,125 @@ const server = createServer(async (request, response) => {
 
     if (method === 'GET' && route === '/api/complaints') {
       const user = getSessionUser(request);
-      const complaints = user
-        ? database.complaints
-        : database.complaints.map((complaint) => ({
-          ...complaint,
-          reporter: { name: complaint.reporter?.name || 'CivicEye Citizen' }
-        }));
-      send(response, 200, { complaints });
+      const filtered = filterComplaints(database.complaints, url.searchParams);
+      const complaints = filtered.map((complaint) => sanitizeComplaint(complaint, user));
+      send(response, 200, { complaints, total: complaints.length });
       return;
+    }
+
+    if (method === 'GET' && route === '/api/complaints/nearby') {
+      const user = getSessionUser(request);
+      const lat = parseCoordinate(url.searchParams.get('lat'));
+      const lng = parseCoordinate(url.searchParams.get('lng'));
+      if (!isValidCoordinates(lat, lng)) {
+        send(response, 400, { error: 'Valid latitude and longitude query parameters are required.' });
+        return;
+      }
+
+      const rawRadius = parseCoordinate(url.searchParams.get('radiusKm'));
+      const radiusKm = rawRadius !== null && rawRadius > 0 ? Math.min(rawRadius, 500) : 5;
+      const rawLimit = Number.parseInt(url.searchParams.get('limit') || '25', 10);
+      const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 100) : 25;
+
+      const nearbyParams = new URLSearchParams(url.searchParams);
+      nearbyParams.set('radiusKm', String(radiusKm));
+      nearbyParams.set('sort', 'nearest');
+
+      const allNearby = filterComplaints(database.complaints, nearbyParams);
+      const complaints = allNearby
+        .slice(0, limit)
+        .map((complaint) => sanitizeComplaint(complaint, user));
+
+      send(response, 200, {
+        origin: { lat, lng, radiusKm },
+        totalInRadius: allNearby.length,
+        complaints
+      });
+      return;
+    }
+
+    if (method === 'GET' && route === '/api/complaints/hotspots') {
+      const rawRadius = parseCoordinate(url.searchParams.get('radiusKm'));
+      const radiusKm = rawRadius !== null && rawRadius > 0 ? Math.min(rawRadius, 25) : 1.2;
+      const rawMinCount = Number.parseInt(url.searchParams.get('minCount') || '2', 10);
+      const minCount = Number.isFinite(rawMinCount) && rawMinCount >= 2 ? Math.min(rawMinCount, 50) : 2;
+
+      const filterParams = new URLSearchParams(url.searchParams);
+      filterParams.delete('lat');
+      filterParams.delete('lng');
+      filterParams.delete('radiusKm');
+      const filtered = filterComplaints(database.complaints, filterParams);
+      const hotspots = computeHotspots(filtered, { radiusKm, minCount });
+      const totalFlaggedComplaints = hotspots.reduce((sum, spot) => sum + spot.count, 0);
+
+      send(response, 200, {
+        hotspots,
+        radiusKm,
+        minCount,
+        totalClusters: hotspots.length,
+        totalFlaggedComplaints
+      });
+      return;
+    }
+
+    if (method === 'GET' && route === '/api/geocode/reverse') {
+      const lat = parseCoordinate(url.searchParams.get('lat'));
+      const lng = parseCoordinate(url.searchParams.get('lng'));
+      if (!isValidCoordinates(lat, lng)) {
+        send(response, 400, { error: 'Valid latitude and longitude query parameters are required.' });
+        return;
+      }
+
+      const cacheKey = `${lat.toFixed(5)},${lng.toFixed(5)}`;
+      if (reverseGeocodeCache.has(cacheKey)) {
+        send(response, 200, reverseGeocodeCache.get(cacheKey));
+        return;
+      }
+
+      const fallbackPayload = {
+        address: `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+        displayName: null,
+        latitude: Number(lat.toFixed(6)),
+        longitude: Number(lng.toFixed(6)),
+        source: 'coordinates'
+      };
+
+      try {
+        const nominatimUrl = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1`;
+        const geoResponse = await fetch(nominatimUrl, {
+          headers: {
+            'User-Agent': 'CivicEye-SmartCity-Platform/1.0',
+            'Accept-Language': 'en'
+          },
+          signal: AbortSignal.timeout(5000)
+        });
+
+        if (!geoResponse.ok) {
+          send(response, 200, fallbackPayload);
+          return;
+        }
+
+        const geoData = await geoResponse.json();
+        const compactAddress = formatNominatimAddress(geoData);
+        const result = {
+          address: compactAddress || fallbackPayload.address,
+          displayName: geoData.display_name || null,
+          latitude: Number(lat.toFixed(6)),
+          longitude: Number(lng.toFixed(6)),
+          source: 'nominatim'
+        };
+
+        if (reverseGeocodeCache.size >= 500) {
+          const oldestKey = reverseGeocodeCache.keys().next().value;
+          reverseGeocodeCache.delete(oldestKey);
+        }
+        reverseGeocodeCache.set(cacheKey, result);
+        send(response, 200, result);
+        return;
+      } catch {
+        send(response, 200, fallbackPayload);
+        return;
+      }
     }
 
     if (method === 'POST' && route === '/api/complaints') {
@@ -227,6 +421,10 @@ const server = createServer(async (request, response) => {
       const issue = await readBody(request);
       if (!String(issue.title || '').trim() || !String(issue.description || '').trim() || !String(issue.category || '').trim()) {
         send(response, 400, { error: 'Title, category, and description are required.' });
+        return;
+      }
+      if (!isValidCoordinates(issue.latitude, issue.longitude)) {
+        send(response, 400, { error: 'Valid GPS coordinates (latitude -90 to 90, longitude -180 to 180) are required.' });
         return;
       }
       const complaint = createComplaintRecord(issue, user);

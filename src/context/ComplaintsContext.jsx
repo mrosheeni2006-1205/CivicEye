@@ -5,8 +5,20 @@ import { useToast } from './ToastContext';
 
 const ComplaintsContext = createContext(null);
 
+const buildQueryString = (params = {}) => {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === '') continue;
+    search.set(key, String(value));
+  }
+  const qs = search.toString();
+  return qs ? `?${qs}` : '';
+};
+
 export const ComplaintsProvider = ({ children }) => {
   const [complaints, setComplaints] = useState([]);
+  const [complaintsLoading, setComplaintsLoading] = useState(true);
+  const [complaintsError, setComplaintsError] = useState('');
   const [selectedComplaint, setSelectedComplaint] = useState(null);
   const requestId = useRef(0);
   const { isAuthenticated } = useAuth();
@@ -14,19 +26,44 @@ export const ComplaintsProvider = ({ children }) => {
 
   const refreshComplaints = useCallback(async () => {
     const currentRequestId = ++requestId.current;
+    setComplaintsLoading(true);
+    setComplaintsError('');
     try {
       const result = await apiRequest('/complaints');
-      if (currentRequestId === requestId.current) setComplaints(result.complaints);
+      if (currentRequestId === requestId.current) {
+        setComplaints(result.complaints || []);
+      }
     } catch (error) {
       if (currentRequestId !== requestId.current) return;
       console.error('Unable to load CivicEye complaints:', error);
+      setComplaintsError(error.message);
       showToast(`Could not load civic issues: ${error.message}`, 'error');
+    } finally {
+      if (currentRequestId === requestId.current) {
+        setComplaintsLoading(false);
+      }
     }
   }, [showToast]);
 
   useEffect(() => {
     refreshComplaints();
   }, [refreshComplaints, isAuthenticated]);
+
+  const fetchFilteredComplaints = useCallback(async (params = {}) => {
+    return apiRequest(`/complaints${buildQueryString(params)}`);
+  }, []);
+
+  const fetchNearbyComplaints = useCallback(async (params = {}) => {
+    return apiRequest(`/complaints/nearby${buildQueryString(params)}`);
+  }, []);
+
+  const fetchHotspots = useCallback(async (params = {}) => {
+    return apiRequest(`/complaints/hotspots${buildQueryString(params)}`);
+  }, []);
+
+  const reverseGeocode = useCallback(async (lat, lng) => {
+    return apiRequest(`/geocode/reverse${buildQueryString({ lat, lng })}`);
+  }, []);
 
   const addComplaint = async (newIssue) => {
     const result = await apiRequest('/complaints', {
@@ -55,11 +92,17 @@ export const ComplaintsProvider = ({ children }) => {
     <ComplaintsContext.Provider
       value={{
         complaints,
+        complaintsLoading,
+        complaintsError,
         selectedComplaint,
         setSelectedComplaint,
         addComplaint,
         updateComplaintStatus,
-        refreshComplaints
+        refreshComplaints,
+        fetchFilteredComplaints,
+        fetchNearbyComplaints,
+        fetchHotspots,
+        reverseGeocode
       }}
     >
       {children}

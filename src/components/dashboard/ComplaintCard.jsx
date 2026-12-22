@@ -1,9 +1,14 @@
 import React from 'react';
 import { StatusBadge } from '../common/StatusBadge';
 import { PriorityBadge } from '../common/PriorityBadge';
-import { MapPin, Calendar, ArrowRight, Sparkles, Building2 } from 'lucide-react';
+import { MapPin, ArrowRight, Sparkles, Navigation } from 'lucide-react';
+import { formatDistance } from '../../lib/geo';
 
 export const ComplaintCard = ({ complaint, onClick }) => {
+  const distanceLabel =
+    complaint.distanceText ||
+    (Number.isFinite(complaint.distanceKm) ? formatDistance(complaint.distanceKm) : '');
+
   return (
     <div
       onClick={onClick}
@@ -12,17 +17,29 @@ export const ComplaintCard = ({ complaint, onClick }) => {
       <div>
         {/* Card Image Header */}
         <div className="relative h-44 w-full bg-slate-100 overflow-hidden">
-          <img
-            src={complaint.imageUrl}
-            alt={complaint.title}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-          />
+          {complaint.imageUrl ? (
+            <img
+              src={complaint.imageUrl}
+              alt={complaint.title}
+              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-navy-50 to-teal-50 text-navy-400">
+              <MapPin className="w-8 h-8" />
+            </div>
+          )}
           <div className="absolute inset-0 bg-gradient-to-t from-navy-950/70 via-transparent to-transparent" />
-          
-          <div className="absolute top-3 left-3">
+
+          <div className="absolute top-3 left-3 flex items-center gap-1.5">
             <span className="font-mono text-[11px] font-bold text-white bg-navy-950/75 backdrop-blur-md px-2 py-0.5 rounded-md border border-white/10">
               {complaint.id}
             </span>
+            {distanceLabel && (
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-white bg-teal-600/90 backdrop-blur-md px-2 py-0.5 rounded-full">
+                <Navigation className="w-2.5 h-2.5" />
+                {distanceLabel}
+              </span>
+            )}
           </div>
 
           <div className="absolute top-3 right-3">
@@ -67,4 +84,3 @@ export const ComplaintCard = ({ complaint, onClick }) => {
     </div>
   );
 };
-

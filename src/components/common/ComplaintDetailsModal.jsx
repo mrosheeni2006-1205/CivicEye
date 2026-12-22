@@ -1,29 +1,29 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Modal } from './Modal';
 import { StatusBadge } from './StatusBadge';
 import { PriorityBadge } from './PriorityBadge';
 import { useComplaints } from '../../context/ComplaintsContext';
 import { useToast } from '../../context/ToastContext';
-import { 
-  MapPin, 
-  Calendar, 
-  Building2, 
-  Sparkles, 
-  CheckCircle2, 
-  Copy, 
-  ExternalLink,
-  ShieldAlert,
+import { isValidCoordinates } from '../../lib/geo';
+import {
+  MapPin,
+  Building2,
+  Sparkles,
+  CheckCircle2,
+  Copy,
   User,
   Clock,
   Navigation,
   ThumbsUp,
   Printer,
-  CheckCheck
+  Map
 } from 'lucide-react';
 
 export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
   const { updateComplaintStatus } = useComplaints();
   const { showToast } = useToast();
+  const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
   const [hasUpvoted, setHasUpvoted] = useState(false);
   const [upvotesCount, setUpvotesCount] = useState(14);
@@ -31,11 +31,18 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
 
   if (!complaint) return null;
 
+  const hasValidCoords = isValidCoordinates(complaint.latitude, complaint.longitude);
+
   const handleCopyId = () => {
     navigator.clipboard?.writeText(complaint.id);
     setCopied(true);
     showToast(`Complaint ID ${complaint.id} copied to clipboard!`, 'info');
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleViewOnMap = () => {
+    onClose?.();
+    navigate(`/explore?focus=${encodeURIComponent(complaint.id)}`);
   };
 
   const handleStatusChange = async (newStatus) => {
@@ -51,11 +58,11 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
     if (hasUpvoted) {
       setUpvotesCount((prev) => prev - 1);
       setHasUpvoted(false);
-      showToast("Confirmation removed.", "info");
+      showToast('Confirmation removed.', 'info');
     } else {
       setUpvotesCount((prev) => prev + 1);
       setHasUpvoted(true);
-      showToast("Thank you! Your civic confirmation reinforces priority triage.", "success");
+      showToast('Thank you! Your civic confirmation reinforces priority triage.', 'success');
     }
   };
 
@@ -64,7 +71,8 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
   };
 
   // Sample restored photo for resolved demonstration
-  const restoredPhoto = "https://images.unsplash.com/photo-1541888946425-d0fbb1861593?w=800&auto=format&fit=crop&q=80";
+  const restoredPhoto = 'https://images.unsplash.com/photo-1541888946425-d0fbb1861593?w=800&auto=format&fit=crop&q=80';
+  const displayPhoto = activePhotoTab === 'restored' && complaint.status === 'Resolved' ? restoredPhoto : complaint.imageUrl;
 
   return (
     <Modal
@@ -140,16 +148,23 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
             )}
 
             <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100 aspect-video md:aspect-auto h-56 md:h-64 shadow-xs group">
-              <img
-                src={activePhotoTab === 'restored' && complaint.status === 'Resolved' ? restoredPhoto : complaint.imageUrl}
-                alt={complaint.title}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-              />
+              {displayPhoto ? (
+                <img
+                  src={displayPhoto}
+                  alt={complaint.title}
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                />
+              ) : (
+                <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-navy-50 to-teal-50 text-navy-400">
+                  <MapPin className="w-8 h-8" />
+                  <span className="text-xs font-medium">No photo attached</span>
+                </div>
+              )}
               <div className="absolute top-3 left-3 bg-navy-950/75 backdrop-blur-md text-white text-[11px] font-medium px-2.5 py-1 rounded-md flex items-center gap-1.5">
                 <Sparkles className="w-3 h-3 text-brand-300" />
                 {activePhotoTab === 'restored' && complaint.status === 'Resolved'
-                  ? "Municipal Verification Photo"
-                  : "Verified Geotagged Photo"}
+                  ? 'Municipal Verification Photo'
+                  : 'Verified Geotagged Photo'}
               </div>
             </div>
           </div>
@@ -158,28 +173,42 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
           <div className="flex flex-col justify-between space-y-4">
             <div className="space-y-3">
               <div>
-                <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Location & Coordinates</h4>
+                <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Location &amp; Coordinates</h4>
                 <div className="mt-1 flex items-start gap-2 text-sm text-slate-800 font-medium">
                   <MapPin className="w-4 h-4 text-brand-600 flex-shrink-0 mt-0.5" />
                   <span>{complaint.location}</span>
                 </div>
-                <div className="mt-1 flex items-center gap-2 text-xs font-mono text-slate-500 pl-6">
-                  <Navigation className="w-3 h-3 text-slate-400" />
-                  <span>Lat: {complaint.latitude?.toFixed(4)}, Lon: {complaint.longitude?.toFixed(4)}</span>
-                </div>
+                {hasValidCoords && (
+                  <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-mono text-slate-500 pl-6">
+                    <Navigation className="w-3 h-3 text-slate-400" />
+                    <span>
+                      Lat: {Number(complaint.latitude).toFixed(5)}, Lon: {Number(complaint.longitude).toFixed(5)}
+                    </span>
+                  </div>
+                )}
+                {hasValidCoords && (
+                  <button
+                    type="button"
+                    onClick={handleViewOnMap}
+                    className="mt-2 ml-6 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 text-xs font-semibold transition-colors"
+                  >
+                    <Map className="w-3.5 h-3.5" />
+                    <span>View on Interactive Map</span>
+                  </button>
+                )}
               </div>
 
               <div>
                 <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Citizen Reporter</h4>
                 <div className="mt-1 flex items-center gap-3 bg-white p-3 rounded-xl border border-slate-200">
                   <img
-                    src={complaint.reporter?.avatar || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150"}
+                    src={complaint.reporter?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150'}
                     alt={complaint.reporter?.name}
                     className="w-9 h-9 rounded-full object-cover border border-slate-100"
                   />
                   <div className="text-xs">
-                    <p className="font-semibold text-slate-900">{complaint.reporter?.name || "Alex Morgan"}</p>
-                    <p className="text-slate-500">{complaint.reporter?.email || "alex.morgan@civicmail.org"}</p>
+                    <p className="font-semibold text-slate-900">{complaint.reporter?.name || 'Alex Morgan'}</p>
+                    <p className="text-slate-500">{complaint.reporter?.email || 'Verified CivicEye Citizen'}</p>
                   </div>
                 </div>
               </div>
@@ -188,7 +217,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                 <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Assigned Field Unit</h4>
                 <p className="mt-1 text-xs font-medium text-slate-700 bg-slate-50 px-3 py-2 rounded-lg border border-slate-100 flex items-center gap-2">
                   <User className="w-3.5 h-3.5 text-brand-600" />
-                  {complaint.assignedOfficer || "Rapid Response Team #3"}
+                  {complaint.assignedOfficer || 'Rapid Response Team #3'}
                 </p>
               </div>
             </div>
@@ -205,7 +234,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                 }`}
               >
                 <ThumbsUp className={`w-3.5 h-3.5 ${hasUpvoted ? 'fill-current' : ''}`} />
-                <span>{hasUpvoted ? "Confirmed (+1)" : "Confirm Issue"} ({upvotesCount})</span>
+                <span>{hasUpvoted ? 'Confirmed (+1)' : 'Confirm Issue'} ({upvotesCount})</span>
               </button>
 
               <button
@@ -214,7 +243,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
               >
                 <Copy className="w-3.5 h-3.5" />
-                {copied ? "Copied!" : "Copy ID"}
+                {copied ? 'Copied!' : 'Copy ID'}
               </button>
 
               <button
@@ -248,7 +277,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                 </div>
                 <div>
                   <h4 className="text-xs font-bold text-navy-950 uppercase tracking-wide">CivicEye AI Triage Assessment</h4>
-                  <p className="text-[11px] text-brand-700">Automated computer vision & geo-spatial classification</p>
+                  <p className="text-[11px] text-brand-700">Automated computer vision &amp; geo-spatial classification</p>
                 </div>
               </div>
               <span className="text-xs font-extrabold px-2 py-0.5 rounded-full bg-brand-100 text-brand-800 border border-brand-200">
@@ -269,7 +298,7 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                 <span className="text-slate-500 font-medium">Duplicate Deduplication:</span>
                 <p className="font-semibold text-emerald-700 flex items-center gap-1 mt-0.5">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  {complaint.aiAnalysis.duplicateDetected ? "Linked to cluster" : "Unique incident verified"}
+                  {complaint.aiAnalysis.duplicateDetected ? 'Linked to cluster' : 'Unique incident verified'}
                 </p>
               </div>
               <div>

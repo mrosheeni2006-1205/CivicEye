@@ -28,11 +28,11 @@ Run the API from the `backend` directory:
 python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-The existing Vite development server listens on port 3000. Its `/api/health`
-proxy targets this FastAPI service on port 8000; other `/api` requests continue
-to target the existing Node server on port 3001, preserving authentication and
-complaint functionality. FastAPI CORS also allows local Vite origins for direct
-browser requests.
+The Vite development server listens on port 3000 and proxies `/api` requests
+to the Node API on port 3001, which provides authentication and complaint
+functionality. FastAPI remains available directly on port 8000 for its health
+checks and Swagger documentation. FastAPI CORS also allows local Vite origins
+for direct browser requests.
 
 ## Endpoints
 

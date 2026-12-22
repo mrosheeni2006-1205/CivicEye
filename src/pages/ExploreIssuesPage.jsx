@@ -1,286 +1,557 @@
-import React, { useState, useMemo } from 'react';
-import { 
-  Search, 
-  Filter, 
-  MapPin, 
-  Layers, 
-  Sparkles, 
-  Navigation, 
-  Compass, 
-  ZoomIn, 
-  ZoomOut, 
-  Maximize2,
-  Calendar,
-  Building2,
-  ArrowRight,
-  Eye,
-  CheckCircle2
+import React, { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import {
+  Filter,
+  Compass,
+  Crosshair,
+  Loader2,
+  AlertCircle,
+  X,
+  Flame,
+  Navigation,
+  MapPin
 } from 'lucide-react';
 import { useComplaints } from '../context/ComplaintsContext';
-import { StatusBadge } from '../components/common/StatusBadge';
-import { PriorityBadge } from '../components/common/PriorityBadge';
+import { useToast } from '../context/ToastContext';
+import { useGeolocation } from '../hooks/useGeolocation';
 import { SearchBar } from '../components/common/SearchBar';
 import { FilterDropdown } from '../components/common/FilterDropdown';
 import { ComplaintCard } from '../components/dashboard/ComplaintCard';
-import { CATEGORIES, PRIORITIES } from '../data/mockComplaints';
+import { CivicIssueMap } from '../components/map/CivicIssueMap';
+import { NearbyComplaintsPanel } from '../components/map/NearbyComplaintsPanel';
+import { HotspotPanel } from '../components/map/HotspotPanel';
+import { CATEGORIES, PRIORITIES, STATUSES } from '../data/mockComplaints';
+
+const RADIUS_OPTIONS = [1, 2, 5, 10, 25];
 
 export const ExploreIssuesPage = () => {
-  const { complaints, setSelectedComplaint } = useComplaints();
+  const {
+    complaints: allComplaints,
+    setSelectedComplaint,
+    fetchFilteredComplaints,
+    fetchNearbyComplaints,
+    fetchHotspots
+  } = useComplaints();
+  const { showToast } = useToast();
+  const {
+    position: userLocation,
+    loading: locationLoading,
+    error: locationError,
+    permissionDenied,
+    detectLocation,
+    clearLocation
+  } = useGeolocation();
+  const [searchParams, setSearchParams] = useSearchParams();
 
+  // Filter State
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All Categories');
   const [selectedPriority, setSelectedPriority] = useState('All Priorities');
-  const [activePin, setActivePin] = useState(null);
-  const [mapLayer, setMapLayer] = useState('Standard'); // 'Standard' | 'Satellite' | 'Heatmap'
+  const [selectedStatus, setSelectedStatus] = useState('All Statuses');
+  const [nearMeActive, setNearMeActive] = useState(false);
+  const [nearMeRadiusKm, setNearMeRadiusKm] = useState(5);
 
-  const filteredComplaints = useMemo(() => {
-    return complaints.filter((item) => {
-      const query = searchQuery.toLowerCase().trim();
-      const matchesSearch = !query ||
-        item.title.toLowerCase().includes(query) ||
-        item.id.toLowerCase().includes(query) ||
-        item.location.toLowerCase().includes(query) ||
-        item.category.toLowerCase().includes(query);
+  // Map UI State
+  const [viewMode, setViewMode] = useState('Clusters'); // 'Clusters' | 'Markers' | 'Heatmap'
+  const [baseLayer, setBaseLayer] = useState('Standard');
+  const [showHotspots, setShowHotspots] = useState(true);
+  const [focusTarget, setFocusTarget] = useState(null);
 
-      const matchesCategory = selectedCategory === 'All Categories' || item.category === selectedCategory;
-      const matchesPriority = selectedPriority === 'All Priorities' || item.priority === selectedPriority;
+  // Backend Data State
+  const [filteredComplaints, setFilteredComplaints] = useState([]);
+  const [mapLoading, setMapLoading] = useState(true);
+  const [mapError, setMapError] = useState('');
 
-      return matchesSearch && matchesCategory && matchesPriority;
-    });
-  }, [complaints, searchQuery, selectedCategory, selectedPriority]);
+  const [nearbyData, setNearbyData] = useState({ complaints: [], totalInRadius: 0 });
+  const [nearbyLoading, setNearbyLoading] = useState(false);
+  const [nearbyError, setNearbyError] = useState('');
+
+  const [hotspotData, setHotspotData] = useState({ hotspots: [], totalFlaggedComplaints: 0 });
+  const [hotspotsLoading, setHotspotsLoading] = useState(true);
+
+  // Fetch filtered complaints from backend whenever filters, GPS, or base complaints change
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setMapLoading(true);
+      setMapError('');
+      try {
+        const params = {
+          search: searchQuery.trim(),
+          category: selectedCategory,
+          priority: selectedPriority,
+          status: selectedStatus
+        };
+        if (userLocation) {
+          params.lat = userLocation.lat;
+          params.lng = userLocation.lng;
+          if (nearMeActive) {
+            params.radiusKm = nearMeRadiusKm;
+            params.sort = 'nearest';
+          }
+        }
+        const res = await fetchFilteredComplaints(params);
+        if (!cancelled) {
+          setFilteredComplaints(res.complaints || []);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setMapError(error.message || 'Failed to load map complaints from the server.');
+        }
+      } finally {
+        if (!cancelled) setMapLoading(false);
+      }
+    }, 180);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    allComplaints,
+    searchQuery,
+    selectedCategory,
+    selectedPriority,
+    selectedStatus,
+    userLocation,
+    nearMeActive,
+    nearMeRadiusKm,
+    fetchFilteredComplaints
+  ]);
+
+  // Fetch backend hotspot intelligence matching current category/priority/status/search filters
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setHotspotsLoading(true);
+      try {
+        const res = await fetchHotspots({
+          search: searchQuery.trim(),
+          category: selectedCategory,
+          priority: selectedPriority,
+          status: selectedStatus,
+          radiusKm: 1.2,
+          minCount: 2
+        });
+        if (!cancelled) {
+          setHotspotData({
+            hotspots: res.hotspots || [],
+            totalFlaggedComplaints: res.totalFlaggedComplaints || 0
+          });
+        }
+      } catch {
+        if (!cancelled) {
+          setHotspotData({ hotspots: [], totalFlaggedComplaints: 0 });
+        }
+      } finally {
+        if (!cancelled) setHotspotsLoading(false);
+      }
+    }, 200);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    allComplaints,
+    searchQuery,
+    selectedCategory,
+    selectedPriority,
+    selectedStatus,
+    fetchHotspots
+  ]);
+
+  // Fetch nearby complaints whenever userLocation or radius/filters change
+  useEffect(() => {
+    if (!userLocation) {
+      setNearbyData({ complaints: [], totalInRadius: 0 });
+      setNearbyError('');
+      return;
+    }
+
+    let cancelled = false;
+    const loadNearby = async () => {
+      setNearbyLoading(true);
+      setNearbyError('');
+      try {
+        const res = await fetchNearbyComplaints({
+          lat: userLocation.lat,
+          lng: userLocation.lng,
+          radiusKm: nearMeRadiusKm,
+          category: selectedCategory,
+          priority: selectedPriority,
+          status: selectedStatus,
+          limit: 20
+        });
+        if (!cancelled) {
+          setNearbyData({
+            complaints: res.complaints || [],
+            totalInRadius: res.totalInRadius || 0
+          });
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setNearbyError(error.message || 'Could not retrieve nearby complaints.');
+        }
+      } finally {
+        if (!cancelled) setNearbyLoading(false);
+      }
+    };
+
+    loadNearby();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    allComplaints,
+    userLocation,
+    nearMeRadiusKm,
+    selectedCategory,
+    selectedPriority,
+    selectedStatus,
+    fetchNearbyComplaints
+  ]);
+
+  // Handle deep-link focus (?focus=CE-2024-8901) from ComplaintDetailsModal
+  useEffect(() => {
+    const focusId = searchParams.get('focus');
+    if (!focusId || filteredComplaints.length === 0) return;
+
+    const target = filteredComplaints.find((item) => item.id === focusId);
+    if (target) {
+      setFocusTarget({
+        lat: Number(target.latitude),
+        lng: Number(target.longitude),
+        zoom: 16,
+        complaintId: target.id,
+        ts: Date.now()
+      });
+      const next = new URLSearchParams(searchParams);
+      next.delete('focus');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams, filteredComplaints]);
+
+  const handleRequestLocation = useCallback(async () => {
+    const outcome = await detectLocation();
+    if (outcome.ok && outcome.position) {
+      setFocusTarget({
+        lat: outcome.position.lat,
+        lng: outcome.position.lng,
+        zoom: 14,
+        ts: Date.now()
+      });
+      showToast('Centered on your current GPS location.', 'success');
+    } else if (outcome.error) {
+      showToast(outcome.error, 'warning');
+    }
+  }, [detectLocation, showToast]);
+
+  const handleToggleNearMe = async () => {
+    if (nearMeActive) {
+      setNearMeActive(false);
+      return;
+    }
+
+    if (userLocation) {
+      setNearMeActive(true);
+      setFocusTarget({
+        lat: userLocation.lat,
+        lng: userLocation.lng,
+        zoom: nearMeRadiusKm <= 2 ? 14 : nearMeRadiusKm <= 10 ? 12 : 11,
+        ts: Date.now()
+      });
+      return;
+    }
+
+    const outcome = await detectLocation();
+    if (outcome.ok && outcome.position) {
+      setNearMeActive(true);
+      setFocusTarget({
+        lat: outcome.position.lat,
+        lng: outcome.position.lng,
+        zoom: nearMeRadiusKm <= 2 ? 14 : 12,
+        ts: Date.now()
+      });
+      showToast(`Filtering issues within ${nearMeRadiusKm} km of your location.`, 'success');
+    } else if (outcome.error) {
+      showToast(outcome.error, 'warning');
+    }
+  };
+
+  const handleClearFilters = () => {
+    setSearchQuery('');
+    setSelectedCategory('All Categories');
+    setSelectedPriority('All Priorities');
+    setSelectedStatus('All Statuses');
+    setNearMeActive(false);
+  };
+
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) ||
+    selectedCategory !== 'All Categories' ||
+    selectedPriority !== 'All Priorities' ||
+    selectedStatus !== 'All Statuses' ||
+    nearMeActive;
+
+  const criticalCount = filteredComplaints.filter((c) => c.priority === 'Critical').length;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {/* Page Header */}
-      <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/90 shadow-subtle flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/90 shadow-subtle flex flex-col lg:flex-row lg:items-center justify-between gap-5">
         <div>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-50 text-cyan-800 text-xs font-semibold border border-cyan-200 mb-2">
             <Compass className="w-3.5 h-3.5 text-cyan-600" />
-            <span>Public Civic Explorer</span>
+            <span>GPS-Based Location Intelligence</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-navy-950 tracking-tight">
             Explore Citywide Civic Issues
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Discover community reports across all municipal wards with geocoded spatial coordinates.
+            Interactive OpenStreetMap view powered by live backend coordinates, nearby distance sorting, and hotspot detection.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="text-right hidden sm:block">
-            <p className="text-xs font-semibold text-slate-400">Total Visible</p>
-            <p className="text-lg font-extrabold text-navy-950">{filteredComplaints.length} Issues</p>
+        {/* Summary KPI Strip */}
+        <div className="grid grid-cols-3 gap-3 sm:gap-4">
+          <div className="bg-slate-50 border border-slate-200/80 rounded-2xl px-4 py-2.5 text-center">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Visible</p>
+            <p className="text-lg font-extrabold text-navy-950">{filteredComplaints.length}</p>
+          </div>
+          <div className="bg-red-50/70 border border-red-200/80 rounded-2xl px-4 py-2.5 text-center">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-red-600">Critical</p>
+            <p className="text-lg font-extrabold text-red-700">{criticalCount}</p>
+          </div>
+          <div className="bg-rose-50/70 border border-rose-200/80 rounded-2xl px-4 py-2.5 text-center">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-rose-600 flex items-center justify-center gap-1">
+              <Flame className="w-3 h-3" />
+              Hotspots
+            </p>
+            <p className="text-lg font-extrabold text-rose-700">{hotspotData.hotspots.length}</p>
           </div>
         </div>
       </div>
 
-      {/* Filter and Search Bar */}
-      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-subtle flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
-        <div className="flex-1 max-w-lg">
-          <SearchBar
-            value={searchQuery}
-            onChange={setSearchQuery}
-            placeholder="Search by neighborhood, street name, category..."
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <FilterDropdown
-            options={CATEGORIES}
-            value={selectedCategory}
-            onChange={setSelectedCategory}
-            icon={Filter}
-          />
-
-          <FilterDropdown
-            options={PRIORITIES}
-            value={selectedPriority}
-            onChange={setSelectedPriority}
-            icon={Filter}
-          />
-        </div>
-      </div>
-
-      {/* Interactive Map Section (Interactive Smart City GIS Representation) */}
-      <div className="bg-white rounded-3xl border border-slate-200/90 shadow-subtle overflow-hidden">
-        {/* Map Header Bar */}
-        <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="text-xs font-bold text-navy-950 tracking-wide uppercase">
-              Smart GIS Spatial Map View
-            </span>
-            <span className="text-[11px] text-slate-500 hidden sm:inline">
-              • Interactive geocoded incident pins
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 text-xs">
-            <div className="bg-white p-1 rounded-xl border border-slate-200 flex items-center gap-1 shadow-xs">
-              {['Standard', 'Satellite', 'Heatmap'].map((layer) => (
-                <button
-                  key={layer}
-                  onClick={() => setMapLayer(layer)}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
-                    mapLayer === layer
-                      ? 'bg-navy-900 text-white'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {layer}
-                </button>
-              ))}
+      {/* Location Error Notice (if GPS denied or unavailable) */}
+      {locationError && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-900">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">
+                {permissionDenied ? 'Location Permission Denied' : 'Location Unavailable'}
+              </p>
+              <p className="text-amber-800 mt-0.5">{locationError}</p>
             </div>
           </div>
+          <div className="flex items-center gap-2 self-end sm:self-center">
+            <button
+              type="button"
+              onClick={handleRequestLocation}
+              disabled={locationLoading}
+              className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-900 font-semibold hover:bg-amber-100 transition-colors"
+            >
+              Retry GPS
+            </button>
+            <button
+              type="button"
+              onClick={clearLocation}
+              aria-label="Dismiss location notice"
+              className="p-1.5 rounded-lg text-amber-700 hover:bg-amber-100"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
+      )}
 
-        {/* Map Canvas with simulated GIS vector grid, streets & interactive pins */}
-        <div className="relative h-80 sm:h-96 w-full bg-slate-900 overflow-hidden select-none">
-          {/* Base map styling based on layer */}
-          <div 
-            className={`absolute inset-0 transition-opacity duration-500 ${
-              mapLayer === 'Satellite' ? 'opacity-80' : mapLayer === 'Heatmap' ? 'opacity-40' : 'opacity-60'
-            }`}
-          >
-            <img
-              src="https://images.unsplash.com/photo-1524661135-423995f22d0b?w=1600&auto=format&fit=crop&q=80"
-              alt="Urban Map Cartography"
-              className="w-full h-full object-cover filter contrast-125 saturate-50"
+      {/* Search & Location Filter Bar */}
+      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-subtle space-y-3">
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+          <div className="flex-1 lg:max-w-md">
+            <SearchBar
+              value={searchQuery}
+              onChange={setSearchQuery}
+              placeholder="Search neighborhood, street, ID, or category..."
             />
           </div>
 
-          {/* SVG Map Grid Overlay */}
-          <div className="absolute inset-0 bg-navy-950/40 pointer-events-none" />
-          <svg className="absolute inset-0 w-full h-full opacity-20 pointer-events-none" xmlns="http://www.w3.org/2000/svg">
-            <defs>
-              <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-                <path d="M 40 0 L 0 0 0 40" fill="none" stroke="rgba(255, 255, 255, 0.4)" strokeWidth="0.5" />
-              </pattern>
-            </defs>
-            <rect width="100%" height="100%" fill="url(#grid)" />
-          </svg>
+          <div className="flex flex-wrap items-center gap-2">
+            <FilterDropdown
+              options={CATEGORIES}
+              value={selectedCategory}
+              onChange={setSelectedCategory}
+              icon={Filter}
+            />
 
-          {/* Map Controls */}
-          <div className="absolute top-4 right-4 flex flex-col gap-1.5 z-20">
-            <button className="w-8 h-8 rounded-lg bg-white/90 hover:bg-white text-slate-800 shadow-md flex items-center justify-center transition-colors">
-              <ZoomIn className="w-4 h-4" />
+            <FilterDropdown
+              options={PRIORITIES}
+              value={selectedPriority}
+              onChange={setSelectedPriority}
+              icon={Filter}
+            />
+
+            <FilterDropdown
+              options={STATUSES}
+              value={selectedStatus}
+              onChange={setSelectedStatus}
+              icon={Filter}
+            />
+
+            <button
+              type="button"
+              onClick={handleToggleNearMe}
+              disabled={locationLoading}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold border transition-all disabled:opacity-60 ${
+                nearMeActive
+                  ? 'bg-teal-500 text-white border-teal-500 shadow-xs'
+                  : 'bg-teal-50 text-teal-700 border-teal-200 hover:bg-teal-100'
+              }`}
+            >
+              {locationLoading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Crosshair className="w-3.5 h-3.5" />
+              )}
+              <span>{nearMeActive ? `Near Me (${nearMeRadiusKm} km)` : 'Near Me'}</span>
             </button>
-            <button className="w-8 h-8 rounded-lg bg-white/90 hover:bg-white text-slate-800 shadow-md flex items-center justify-center transition-colors">
-              <ZoomOut className="w-4 h-4" />
-            </button>
-          </div>
 
-          {/* Simulated Geocoded Pins from filtered complaints */}
-          <div className="absolute inset-0 p-8 flex items-center justify-center">
-            {filteredComplaints.slice(0, 6).map((item, idx) => {
-              // Deterministic pseudo coordinates on the canvas
-              const positions = [
-                { top: '25%', left: '32%' },
-                { top: '65%', left: '20%' },
-                { top: '40%', left: '55%' },
-                { top: '75%', left: '68%' },
-                { top: '20%', left: '78%' },
-                { top: '50%', left: '42%' },
-              ];
-              const pos = positions[idx % positions.length];
-              const isSelected = activePin?.id === item.id;
-
-              const pinColor = item.priority === 'Critical' 
-                ? 'bg-rose-500' 
-                : item.priority === 'High' 
-                ? 'bg-orange-500' 
-                : 'bg-teal-500';
-
-              return (
-                <div
-                  key={item.id}
-                  style={{ top: pos.top, left: pos.left }}
-                  className="absolute transform -translate-x-1/2 -translate-y-1/2 z-20 group"
-                  onClick={() => setActivePin(item)}
-                >
-                  <button
-                    className={`relative p-2 rounded-full text-white shadow-xl transition-all duration-300 ${pinColor} ${
-                      isSelected ? 'ring-4 ring-white scale-125 z-30' : 'hover:scale-110'
-                    }`}
-                    title={item.title}
-                  >
-                    <MapPin className="w-4 h-4" />
-                    <span className="absolute -bottom-1 -right-1 w-2.5 h-2.5 rounded-full bg-white border border-slate-900" />
-                  </button>
-
-                  {/* Hover tooltip */}
-                  <div className="hidden group-hover:block absolute bottom-full mb-2 left-1/2 -translate-x-1/2 w-48 bg-navy-950/90 backdrop-blur-md text-white p-2.5 rounded-xl shadow-xl text-left pointer-events-none z-30">
-                    <p className="font-mono text-[10px] text-brand-300 font-bold">{item.id}</p>
-                    <p className="text-xs font-semibold truncate mt-0.5">{item.title}</p>
-                    <p className="text-[10px] text-slate-300 mt-1">{item.location}</p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Active Pin Preview Flyout Card */}
-          {activePin && (
-            <div className="absolute bottom-4 left-4 right-4 sm:right-auto sm:max-w-sm bg-white/95 backdrop-blur-md rounded-2xl p-4 shadow-2xl border border-slate-200 z-30 animate-fade-in">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <span className="font-mono text-[10px] font-bold text-navy-800 bg-navy-50 px-2 py-0.5 rounded">
-                    {activePin.id}
-                  </span>
-                  <h4 className="text-xs font-bold text-slate-900 mt-1 truncate">
-                    {activePin.title}
-                  </h4>
-                </div>
-                <button
-                  onClick={() => setActivePin(null)}
-                  className="text-slate-400 hover:text-slate-600 text-xs p-1"
-                >
-                  ✕
-                </button>
-              </div>
-
-              <p className="text-[11px] text-slate-500 mt-1 flex items-center gap-1 truncate">
-                <MapPin className="w-3 h-3 text-brand-600 flex-shrink-0" />
-                <span className="truncate">{activePin.location}</span>
-              </p>
-
-              <div className="mt-3 flex items-center justify-between pt-2 border-t border-slate-100">
-                <StatusBadge status={activePin.status} size="xs" />
-                <button
-                  type="button"
-                  onClick={() => setSelectedComplaint(activePin)}
-                  className="text-xs font-bold text-brand-600 hover:text-brand-800 inline-flex items-center gap-1"
-                >
-                  <span>Full Ticket</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Map Status Pill */}
-          <div className="absolute bottom-4 right-4 bg-navy-950/80 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/10 text-white text-[11px] flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
-            <span>Interactive Geocoding Layer Active</span>
+            {nearMeActive && (
+              <select
+                value={nearMeRadiusKm}
+                onChange={(e) => setNearMeRadiusKm(Number(e.target.value))}
+                aria-label="Near Me distance radius"
+                className="text-xs font-semibold text-navy-900 bg-white border border-slate-200 rounded-xl px-2.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 cursor-pointer"
+              >
+                {RADIUS_OPTIONS.map((r) => (
+                  <option key={r} value={r}>
+                    {r} km radius
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
         </div>
+
+        {(hasActiveFilters || userLocation) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+            <div className="flex items-center gap-2 text-slate-500">
+              {userLocation && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-teal-50 text-teal-800 border border-teal-200 font-medium font-mono text-[11px]">
+                  <Navigation className="w-3 h-3" />
+                  GPS: {userLocation.lat.toFixed(4)}, {userLocation.lng.toFixed(4)}
+                </span>
+              )}
+            </div>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={handleClearFilters}
+                className="text-xs font-semibold text-rose-600 hover:text-rose-700 inline-flex items-center gap-1"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Clear all filters</span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Error banner if API fetch failed */}
+      {mapError && (
+        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 text-xs text-rose-700 flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 flex-shrink-0" />
+          <span>{mapError}</span>
+        </div>
+      )}
+
+      {/* Main Interactive OpenStreetMap */}
+      <CivicIssueMap
+        complaints={filteredComplaints}
+        hotspots={hotspotData.hotspots}
+        userLocation={userLocation}
+        nearMeActive={nearMeActive}
+        nearMeRadiusKm={nearMeRadiusKm}
+        locationLoading={locationLoading}
+        viewMode={viewMode}
+        onViewModeChange={setViewMode}
+        baseLayer={baseLayer}
+        onBaseLayerChange={setBaseLayer}
+        showHotspots={showHotspots}
+        onToggleHotspots={() => setShowHotspots((prev) => !prev)}
+        focusTarget={focusTarget}
+        onSelectComplaint={setSelectedComplaint}
+        onRequestLocation={handleRequestLocation}
+        loading={mapLoading}
+      />
+
+      {/* Location Intelligence Side-by-Side Panels */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <NearbyComplaintsPanel
+          userLocation={userLocation}
+          locationLoading={locationLoading}
+          locationError={locationError}
+          radiusKm={nearMeRadiusKm}
+          onRadiusChange={setNearMeRadiusKm}
+          onDetectLocation={handleRequestLocation}
+          nearbyComplaints={nearbyData.complaints}
+          totalInRadius={nearbyData.totalInRadius}
+          loading={nearbyLoading}
+          error={nearbyError}
+          onSelectOnMap={(item) =>
+            setFocusTarget({
+              lat: Number(item.latitude),
+              lng: Number(item.longitude),
+              zoom: 16,
+              complaintId: item.id,
+              ts: Date.now()
+            })
+          }
+          onOpenDetails={setSelectedComplaint}
+        />
+
+        <HotspotPanel
+          hotspots={hotspotData.hotspots}
+          totalFlaggedComplaints={hotspotData.totalFlaggedComplaints}
+          loading={hotspotsLoading}
+          isHeatmapActive={viewMode === 'Heatmap'}
+          onToggleHeatmap={() =>
+            setViewMode((prev) => (prev === 'Heatmap' ? 'Clusters' : 'Heatmap'))
+          }
+          onInspectHotspot={(spot) => {
+            setShowHotspots(true);
+            setFocusTarget({
+              lat: spot.latitude,
+              lng: spot.longitude,
+              zoom: 15,
+              ts: Date.now()
+            });
+          }}
+        />
       </div>
 
       {/* Issues Grid Cards */}
       <div>
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-lg font-bold text-slate-900 tracking-tight">
-            Reported Infrastructure Incidents ({filteredComplaints.length})
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
+          <h2 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
+            <MapPin className="w-5 h-5 text-teal-600" />
+            <span>Reported Infrastructure Incidents ({filteredComplaints.length})</span>
           </h2>
           <span className="text-xs text-slate-500">
-            Click any card to inspect AI analysis & timeline
+            {nearMeActive ? 'Sorted by nearest to your GPS location' : 'Click any card to inspect AI analysis & timeline'}
           </span>
         </div>
 
-        {filteredComplaints.length === 0 ? (
+        {mapLoading && filteredComplaints.length === 0 ? (
+          <div className="bg-white rounded-3xl p-12 text-center border border-slate-200/90 shadow-subtle flex flex-col items-center gap-2 text-slate-500">
+            <Loader2 className="w-6 h-6 animate-spin text-teal-600" />
+            <p className="text-sm font-medium">Loading live complaints...</p>
+          </div>
+        ) : filteredComplaints.length === 0 ? (
           <div className="bg-white rounded-3xl p-12 text-center border border-slate-200/90 shadow-subtle">
             <p className="text-sm font-semibold text-slate-700">No issues match the selected criteria.</p>
-            <p className="text-xs text-slate-400 mt-1">Try clearing filters or search query.</p>
+            <p className="text-xs text-slate-400 mt-1">Try clearing filters or expanding the Near Me radius.</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -297,4 +568,3 @@ export const ExploreIssuesPage = () => {
     </div>
   );
 };
-

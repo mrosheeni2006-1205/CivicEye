@@ -1,3 +1,5 @@
+import { isValidCoordinates, parseCoordinate } from '../lib/geo.js';
+
 const AI_CATEGORY_PRESETS = {
   'Road Damage': {
     detectedIssue: 'Surface Pavement Cracking & Sub-base Defect',
@@ -50,14 +52,19 @@ export const createComplaintRecord = (issue, reporter) => {
   })}, ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
   const department = preset.suggestedDepartment;
 
+  const parsedLat = parseCoordinate(issue.latitude);
+  const parsedLng = parseCoordinate(issue.longitude);
+  const hasValidCoords = isValidCoordinates(parsedLat, parsedLng);
+
   return {
     id: `CE-${now.getFullYear()}-${Math.floor(8900 + Math.random() * 1000)}`,
-    title: issue.title,
+    title: String(issue.title).trim(),
     category: issue.category,
-    description: issue.description,
-    location: issue.location || 'Central Metro District',
-    latitude: Number.parseFloat(issue.latitude) || 37.7749,
-    longitude: Number.parseFloat(issue.longitude) || -122.4194,
+    description: String(issue.description).trim(),
+    location: String(issue.location || '').trim() || (hasValidCoords ? `${parsedLat.toFixed(5)}, ${parsedLng.toFixed(5)}` : 'Central Metro District'),
+    latitude: hasValidCoords ? Number(parsedLat.toFixed(6)) : 37.7749,
+    longitude: hasValidCoords ? Number(parsedLng.toFixed(6)) : -122.4194,
+    locationAccuracy: Number.isFinite(Number(issue.locationAccuracy)) ? Math.round(Number(issue.locationAccuracy)) : null,
     priority: issue.priority || 'High',
     status: 'Submitted',
     reportedDate: now.toISOString(),

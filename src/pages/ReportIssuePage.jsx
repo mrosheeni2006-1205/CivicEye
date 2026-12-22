@@ -1,26 +1,35 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { 
-  PlusCircle, 
-  RotateCcw, 
-  MapPin, 
-  Navigation, 
-  Sparkles, 
-  CheckCircle2, 
+import {
+  RotateCcw,
+  MapPin,
+  Navigation,
+  Sparkles,
+  CheckCircle2,
   AlertTriangle,
-  Info,
-  Building2,
-  Send
+  Loader2,
+  Send,
+  Crosshair
 } from 'lucide-react';
 import { ImageUpload } from '../components/forms/ImageUpload';
+import { LocationPickerMap } from '../components/map/LocationPickerMap';
 import { useComplaints } from '../context/ComplaintsContext';
 import { useToast } from '../context/ToastContext';
+import { useGeolocation } from '../hooks/useGeolocation';
 import { CATEGORIES } from '../data/mockComplaints';
+import { DEFAULT_MAP_CENTER, isValidCoordinates } from '../lib/geo';
 
 export const ReportIssuePage = () => {
-  const { addComplaint } = useComplaints();
+  const { addComplaint, fetchNearbyComplaints, reverseGeocode } = useComplaints();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const {
+    position: userGpsPosition,
+    loading: isLocating,
+    error: gpsError,
+    permissionDenied,
+    detectLocation
+  } = useGeolocation();
 
   // Form State
   const [title, setTitle] = useState('');
@@ -28,37 +37,116 @@ export const ReportIssuePage = () => {
   const [description, setDescription] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [location, setLocation] = useState('');
-  const [latitude, setLatitude] = useState('37.7749');
-  const [longitude, setLongitude] = useState('-122.4194');
+  const [latitude, setLatitude] = useState(String(DEFAULT_MAP_CENTER.lat));
+  const [longitude, setLongitude] = useState(String(DEFAULT_MAP_CENTER.lng));
+  const [locationAccuracy, setLocationAccuracy] = useState(null);
   const [priority, setPriority] = useState('High');
 
-  // UI State
+  // Location Intelligence UI State
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isLocating, setIsLocating] = useState(false);
+  const [reverseGeocoding, setReverseGeocoding] = useState(false);
+  const [detectedAddressHint, setDetectedAddressHint] = useState('');
+  const [addressSource, setAddressSource] = useState('');
+  const [nearbyDuplicates, setNearbyDuplicates] = useState([]);
+  const [checkingNearby, setCheckingNearby] = useState(false);
+  const geocodeReqId = useRef(0);
+  const autoAttemptedRef = useRef(false);
 
   // Available categories without "All Categories" filter option
-  const validCategories = CATEGORIES.filter(c => c !== "All Categories");
+  const validCategories = CATEGORIES.filter((c) => c !== 'All Categories');
 
-  // Quick geolocation simulator
-  const handleGetLocation = () => {
-    setIsLocating(true);
-    setTimeout(() => {
-      const demoLocations = [
-        { address: "420 Market Street, Financial District", lat: 37.7915, lon: -122.3995 },
-        { address: "Corner of 16th & Mission Street", lat: 37.7650, lon: -122.4198 },
-        { address: "895 Geary Blvd, Civic Center", lat: 37.7857, lon: -122.4182 },
-        { address: "Sunrise Boulevard near Ward 7 Park", lat: 37.7534, lon: -122.4312 },
-      ];
-      const randomLoc = demoLocations[Math.floor(Math.random() * demoLocations.length)];
-      setLocation(randomLoc.address);
-      setLatitude(randomLoc.lat.toFixed(4));
-      setLongitude(randomLoc.lon.toFixed(4));
-      setIsLocating(false);
-      showToast("Current GPS location resolved successfully!", "info");
-      if (errors.location) setErrors((prev) => ({ ...prev, location: '' }));
-    }, 600);
-  };
+  const resolveAddressForCoords = useCallback(
+    async (lat, lng, shouldFillInput = true) => {
+      const reqId = ++geocodeReqId.current;
+      setReverseGeocoding(true);
+      try {
+        const result = await reverseGeocode(lat, lng);
+        if (reqId !== geocodeReqId.current) return;
+        setDetectedAddressHint(result.address || '');
+        setAddressSource(result.source || '');
+        if (shouldFillInput && result.address) {
+          setLocation(result.address);
+          setErrors((prev) => (prev.location ? { ...prev, location: '' } : prev));
+        }
+      } catch {
+        if (reqId !== geocodeReqId.current) return;
+        const fallback = `${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}`;
+        setDetectedAddressHint(fallback);
+        setAddressSource('coordinates');
+      } finally {
+        if (reqId === geocodeReqId.current) {
+          setReverseGeocoding(false);
+        }
+      }
+    },
+    [reverseGeocode]
+  );
+
+  const handleGetLocation = useCallback(
+    async ({ silent = false } = {}) => {
+      const outcome = await detectLocation();
+      if (outcome.ok && outcome.position) {
+        const { lat, lng, accuracy } = outcome.position;
+        setLatitude(lat.toFixed(6));
+        setLongitude(lng.toFixed(6));
+        setLocationAccuracy(accuracy || null);
+        setErrors((prev) => ({ ...prev, coordinates: '' }));
+        await resolveAddressForCoords(lat, lng, true);
+        if (!silent) {
+          showToast('Current GPS location detected and mapped!', 'success');
+        }
+      } else if (!silent && outcome.error) {
+        showToast(outcome.error, 'warning');
+      }
+    },
+    [detectLocation, resolveAddressForCoords, showToast]
+  );
+
+  // Silently attempt browser GPS detection once when reporting page opens
+  useEffect(() => {
+    if (autoAttemptedRef.current) return;
+    autoAttemptedRef.current = true;
+    handleGetLocation({ silent: true });
+  }, [handleGetLocation]);
+
+  // Check for nearby existing complaints whenever selected coordinates change
+  useEffect(() => {
+    if (!isValidCoordinates(latitude, longitude)) {
+      setNearbyDuplicates([]);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      setCheckingNearby(true);
+      try {
+        const res = await fetchNearbyComplaints({
+          lat: Number(latitude),
+          lng: Number(longitude),
+          radiusKm: 0.75,
+          limit: 6
+        });
+        setNearbyDuplicates(res.complaints || []);
+      } catch {
+        setNearbyDuplicates([]);
+      } finally {
+        setCheckingNearby(false);
+      }
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [latitude, longitude, fetchNearbyComplaints]);
+
+  const handleMapSelect = useCallback(
+    (lat, lng) => {
+      setLatitude(lat.toFixed(6));
+      setLongitude(lng.toFixed(6));
+      setLocationAccuracy(null);
+      setErrors((prev) => ({ ...prev, coordinates: '' }));
+      resolveAddressForCoords(lat, lng, true);
+    },
+    [resolveAddressForCoords]
+  );
 
   const handleClearForm = () => {
     setTitle('');
@@ -66,41 +154,44 @@ export const ReportIssuePage = () => {
     setDescription('');
     setImageUrl('');
     setLocation('');
-    setLatitude('37.7749');
-    setLongitude('-122.4194');
+    setLatitude(String(userGpsPosition?.lat ?? DEFAULT_MAP_CENTER.lat));
+    setLongitude(String(userGpsPosition?.lng ?? DEFAULT_MAP_CENTER.lng));
+    setLocationAccuracy(userGpsPosition?.accuracy ?? null);
+    setDetectedAddressHint('');
+    setAddressSource('');
     setPriority('High');
     setErrors({});
-    showToast("Form cleared.", "info");
+    showToast('Form cleared.', 'info');
   };
 
   const validate = () => {
     const errs = {};
     if (!title.trim()) {
-      errs.title = "Issue title is required";
+      errs.title = 'Issue title is required';
     } else if (title.trim().length < 6) {
-      errs.title = "Please provide a descriptive title (at least 6 characters)";
+      errs.title = 'Please provide a descriptive title (at least 6 characters)';
     }
 
     if (!category) {
-      errs.category = "Please select a category";
+      errs.category = 'Please select a category';
     }
 
     if (!description.trim()) {
-      errs.description = "Detailed description is required";
+      errs.description = 'Detailed description is required';
     } else if (description.trim().length < 15) {
-      errs.description = "Please describe the problem in more detail (at least 15 characters)";
+      errs.description = 'Please describe the problem in more detail (at least 15 characters)';
     }
 
     if (!imageUrl) {
-      errs.imageUrl = "Please upload or select an evidence photograph";
+      errs.imageUrl = 'Please upload or select an evidence photograph';
     }
 
     if (!location.trim()) {
-      errs.location = "Street address or landmark is required";
+      errs.location = 'Street address or landmark is required';
     }
 
-    if (!latitude || !longitude || isNaN(latitude) || isNaN(longitude)) {
-      errs.coordinates = "Valid GPS coordinates are required";
+    if (!isValidCoordinates(latitude, longitude)) {
+      errs.coordinates = 'Valid GPS coordinates are required (latitude -90 to 90, longitude -180 to 180)';
     }
 
     setErrors(errs);
@@ -110,7 +201,7 @@ export const ReportIssuePage = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!validate()) {
-      showToast("Please fill in all required fields marked in red.", "warning");
+      showToast('Please fill in all required fields marked in red.', 'warning');
       return;
     }
 
@@ -122,18 +213,21 @@ export const ReportIssuePage = () => {
         description,
         imageUrl,
         location,
-        latitude,
-        longitude,
+        latitude: Number(latitude),
+        longitude: Number(longitude),
+        locationAccuracy,
         priority
       });
-      showToast(`Complaint #${created.id} registered and queued for AI triage!`, "success", "Report Lodged");
+      showToast(`Complaint #${created.id} registered with GPS coordinates!`, 'success', 'Report Lodged');
       navigate('/my-complaints');
     } catch (error) {
-      showToast(error.message, "error");
+      showToast(error.message, 'error');
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  const hasCoords = isValidCoordinates(latitude, longitude);
 
   return (
     <div className="max-w-4xl mx-auto space-y-8">
@@ -148,7 +242,7 @@ export const ReportIssuePage = () => {
             Report a Civic Issue
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Submit road fissures, sanitation piles, water leaks, or electrical hazards directly to municipal teams.
+            Submit road fissures, sanitation piles, water leaks, or electrical hazards directly to municipal teams with exact GPS pinpointing.
           </p>
         </div>
 
@@ -164,12 +258,11 @@ export const ReportIssuePage = () => {
 
       {/* Main Submission Form */}
       <form onSubmit={handleSubmit} className="space-y-6">
-        
         {/* Section 1: Visual Evidence */}
         <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/90 shadow-subtle">
           <h2 className="text-base font-bold text-slate-900 tracking-tight flex items-center gap-2 mb-4">
             <span className="w-6 h-6 rounded-full bg-navy-900 text-white text-xs flex items-center justify-center font-bold">1</span>
-            <span>Photograph & Visual Evidence</span>
+            <span>Photograph &amp; Visual Evidence</span>
           </h2>
 
           <ImageUpload
@@ -190,7 +283,7 @@ export const ReportIssuePage = () => {
         <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/90 shadow-subtle space-y-5">
           <h2 className="text-base font-bold text-slate-900 tracking-tight flex items-center gap-2 mb-4">
             <span className="w-6 h-6 rounded-full bg-navy-900 text-white text-xs flex items-center justify-center font-bold">2</span>
-            <span>Issue Details & Severity</span>
+            <span>Issue Details &amp; Severity</span>
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -238,7 +331,7 @@ export const ReportIssuePage = () => {
             {/* Priority Selector */}
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                Urgency / Priority
+                Urgency / Severity
               </label>
               <div className="grid grid-cols-4 gap-2">
                 {['Low', 'Medium', 'High', 'Critical'].map((lvl) => (
@@ -249,12 +342,12 @@ export const ReportIssuePage = () => {
                     className={`py-2 text-xs font-bold rounded-xl border transition-all ${
                       priority === lvl
                         ? lvl === 'Critical'
-                          ? 'bg-rose-50 border-rose-300 text-rose-700 shadow-xs ring-1 ring-rose-400'
+                          ? 'bg-red-50 border-red-300 text-red-700 shadow-xs ring-1 ring-red-400'
                           : lvl === 'High'
                           ? 'bg-orange-50 border-orange-300 text-orange-700 shadow-xs ring-1 ring-orange-400'
                           : lvl === 'Medium'
-                          ? 'bg-blue-50 border-blue-300 text-blue-700 shadow-xs ring-1 ring-blue-400'
-                          : 'bg-slate-100 border-slate-300 text-slate-700 shadow-xs ring-1 ring-slate-400'
+                          ? 'bg-yellow-50 border-yellow-300 text-yellow-800 shadow-xs ring-1 ring-yellow-400'
+                          : 'bg-green-50 border-green-300 text-green-700 shadow-xs ring-1 ring-green-400'
                         : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                     }`}
                   >
@@ -286,30 +379,106 @@ export const ReportIssuePage = () => {
           </div>
         </div>
 
-        {/* Section 3: Geolocation */}
-        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/90 shadow-subtle space-y-4">
+        {/* Section 3: Interactive GPS Geolocation */}
+        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/90 shadow-subtle space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h2 className="text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
-              <span className="w-6 h-6 rounded-full bg-navy-900 text-white text-xs flex items-center justify-center font-bold">3</span>
-              <span>Location & GPS Geocoding</span>
-            </h2>
+            <div>
+              <h2 className="text-base font-bold text-slate-900 tracking-tight flex items-center gap-2">
+                <span className="w-6 h-6 rounded-full bg-navy-900 text-white text-xs flex items-center justify-center font-bold">3</span>
+                <span>GPS Location &amp; Map Pin</span>
+              </h2>
+              <p className="text-xs text-slate-500 mt-1 pl-8">
+                Auto-detect your GPS position or click/drag the pin on the OpenStreetMap canvas.
+              </p>
+            </div>
 
             <button
               type="button"
-              onClick={handleGetLocation}
+              onClick={() => handleGetLocation({ silent: false })}
               disabled={isLocating}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-700 font-semibold text-xs border border-teal-200 transition-colors shadow-xs"
+              className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-700 font-semibold text-xs border border-teal-200 transition-colors shadow-xs disabled:opacity-60"
             >
-              <Navigation className={`w-3.5 h-3.5 ${isLocating ? 'animate-spin' : ''}`} />
-              <span>{isLocating ? "Fetching Coordinates..." : "Use Current GPS"}</span>
+              {isLocating ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Crosshair className="w-3.5 h-3.5" />
+              )}
+              <span>{isLocating ? 'Detecting GPS...' : 'Use Current GPS'}</span>
             </button>
           </div>
 
+          {/* Permission denied / GPS error banner */}
+          {gpsError && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/90 p-3.5 flex items-start gap-2.5 text-xs text-amber-900">
+              <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+              <div className="flex-1">
+                <p className="font-semibold">
+                  {permissionDenied ? 'GPS Permission Denied' : 'GPS Unavailable'}
+                </p>
+                <p className="text-amber-800 mt-0.5">{gpsError}</p>
+              </div>
+            </div>
+          )}
+
+          {/* Interactive Leaflet Location Picker */}
+          <LocationPickerMap
+            latitude={latitude}
+            longitude={longitude}
+            accuracy={locationAccuracy}
+            userLocation={userGpsPosition}
+            nearbyComplaints={nearbyDuplicates}
+            onSelectPosition={handleMapSelect}
+            onRequestLocation={() => handleGetLocation({ silent: false })}
+            locationLoading={isLocating}
+            reverseGeocoding={reverseGeocoding}
+          />
+
+          {/* Duplicate / Nearby Reports Awareness Banner */}
+          {!checkingNearby && nearbyDuplicates.length > 0 && (
+            <div className="rounded-2xl border border-cyan-200 bg-cyan-50/70 p-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-bold text-navy-950 flex items-center gap-1.5">
+                  <Navigation className="w-3.5 h-3.5 text-cyan-600" />
+                  <span>
+                    {nearbyDuplicates.length} existing report{nearbyDuplicates.length === 1 ? '' : 's'} found within 750 m
+                  </span>
+                </p>
+                <span className="text-[10px] font-semibold text-cyan-800 bg-white border border-cyan-200 px-2 py-0.5 rounded-full">
+                  Nearby Check
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {nearbyDuplicates.slice(0, 4).map((item) => (
+                  <div
+                    key={item.id}
+                    className="bg-white rounded-xl px-3 py-2 border border-cyan-100 text-[11px] flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-800 truncate">{item.title}</p>
+                      <p className="text-slate-500 truncate">{item.category} · {item.status}</p>
+                    </div>
+                    <span className="font-mono font-bold text-teal-700 flex-shrink-0">
+                      {item.distanceText}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="md:col-span-3">
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                Location Address / Landmark <span className="text-rose-500">*</span>
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                  Location Address / Landmark <span className="text-rose-500">*</span>
+                </label>
+                {detectedAddressHint && addressSource === 'nominatim' && (
+                  <span className="text-[11px] font-semibold text-emerald-700 inline-flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3" />
+                    Auto-detected via OpenStreetMap
+                  </span>
+                )}
+              </div>
               <div className="relative">
                 <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5 pointer-events-none" />
                 <input
@@ -319,7 +488,7 @@ export const ReportIssuePage = () => {
                     setLocation(e.target.value);
                     if (errors.location) setErrors((prev) => ({ ...prev, location: '' }));
                   }}
-                  placeholder="e.g. 4th Avenue & Pine Street, Downtown Metro"
+                  placeholder="Detect GPS, click the map, or enter street address / landmark"
                   className={`w-full pl-10 pr-4 py-2.5 text-sm rounded-xl border ${
                     errors.location ? 'border-rose-300 bg-rose-50/30' : 'border-slate-200 bg-white'
                   } focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 text-slate-800 transition-all`}
@@ -335,9 +504,12 @@ export const ReportIssuePage = () => {
               <input
                 type="text"
                 value={latitude}
-                onChange={(e) => setLatitude(e.target.value)}
-                placeholder="37.7749"
-                className="w-full font-mono px-3.5 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 text-slate-700 focus:bg-white focus:outline-none"
+                onChange={(e) => {
+                  setLatitude(e.target.value);
+                  if (errors.coordinates) setErrors((prev) => ({ ...prev, coordinates: '' }));
+                }}
+                placeholder="37.774900"
+                className="w-full font-mono px-3.5 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 text-slate-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
               />
             </div>
 
@@ -348,16 +520,31 @@ export const ReportIssuePage = () => {
               <input
                 type="text"
                 value={longitude}
-                onChange={(e) => setLongitude(e.target.value)}
-                placeholder="-122.4194"
-                className="w-full font-mono px-3.5 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 text-slate-700 focus:bg-white focus:outline-none"
+                onChange={(e) => {
+                  setLongitude(e.target.value);
+                  if (errors.coordinates) setErrors((prev) => ({ ...prev, coordinates: '' }));
+                }}
+                placeholder="-122.419400"
+                className="w-full font-mono px-3.5 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 text-slate-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
               />
             </div>
 
             <div className="flex items-end">
-              <div className="w-full bg-slate-50 rounded-xl p-2.5 border border-slate-200/80 flex items-center gap-2 text-xs text-slate-500">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-                <span>Smart GIS Geocoded</span>
+              <div
+                className={`w-full rounded-xl p-2.5 border flex items-center gap-2 text-xs ${
+                  hasCoords
+                    ? 'bg-emerald-50/70 border-emerald-200 text-emerald-800'
+                    : 'bg-rose-50/70 border-rose-200 text-rose-700'
+                }`}
+              >
+                <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+                <span className="truncate font-medium">
+                  {!hasCoords
+                    ? 'Invalid coordinates'
+                    : locationAccuracy
+                    ? `GPS locked (±${locationAccuracy} m)`
+                    : 'Map pin coordinates valid'}
+                </span>
               </div>
             </div>
           </div>
