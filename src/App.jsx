@@ -17,6 +17,16 @@ import { ReportIssuePage } from './pages/ReportIssuePage';
 import { MyComplaintsPage } from './pages/MyComplaintsPage';
 import { ExploreIssuesPage } from './pages/ExploreIssuesPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { AdminDashboardPage } from './pages/AdminDashboardPage';
+import { useAuth } from './context/AuthContext';
+
+const AdminRoute = ({ children }) => {
+  const { isAuthenticated, isAdmin, authLoading } = useAuth();
+  if (authLoading) return null;
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  if (!isAdmin) return <Navigate to="/dashboard" replace />;
+  return children;
+};
 
 export function App() {
   return (
@@ -39,6 +49,14 @@ export function App() {
                 <Route path="/my-complaints" element={<MyComplaintsPage />} />
                 <Route path="/explore" element={<ExploreIssuesPage />} />
                 <Route path="/profile" element={<ProfilePage />} />
+                <Route
+                  path="/admin"
+                  element={
+                    <AdminRoute>
+                      <AdminDashboardPage />
+                    </AdminRoute>
+                  }
+                />
               </Route>
 
               {/* Fallback route */}

@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Modal } from './Modal';
 import { StatusBadge } from './StatusBadge';
 import { PriorityBadge } from './PriorityBadge';
+import { useAuth } from '../../context/AuthContext';
 import { useComplaints } from '../../context/ComplaintsContext';
 import { useToast } from '../../context/ToastContext';
+import { DEPARTMENTS, VALID_STATUSES } from '../../data/complaintConstants';
 import { isValidCoordinates } from '../../lib/geo';
 import {
   MapPin,
@@ -15,19 +17,31 @@ import {
   User,
   Clock,
   Navigation,
-  ThumbsUp,
   Printer,
-  Map
+  Map,
+  Save,
+  ShieldCheck,
+  Loader2
 } from 'lucide-react';
 
 export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
-  const { updateComplaintStatus } = useComplaints();
+  const { isAdmin } = useAuth();
+  const { updateAdminComplaint } = useComplaints();
   const { showToast } = useToast();
   const navigate = useNavigate();
+
   const [copied, setCopied] = useState(false);
-  const [hasUpvoted, setHasUpvoted] = useState(false);
-  const [upvotesCount, setUpvotesCount] = useState(14);
-  const [activePhotoTab, setActivePhotoTab] = useState('initial'); // 'initial' | 'restored'
+  const [selectedDepartment, setSelectedDepartment] = useState('');
+  const [selectedStatus, setSelectedStatus] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    if (!complaint) return;
+    setSelectedDepartment(
+      DEPARTMENTS.includes(complaint.department) ? complaint.department : 'Unassigned'
+    );
+    setSelectedStatus(complaint.status || 'Submitted');
+  }, [complaint]);
 
   if (!complaint) return null;
 
@@ -45,24 +59,28 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
     navigate(`/explore?focus=${encodeURIComponent(complaint.id)}`);
   };
 
-  const handleStatusChange = async (newStatus) => {
-    try {
-      await updateComplaintStatus(complaint.id, newStatus);
-      showToast(`Status updated to "${newStatus}"`, 'success');
-    } catch (error) {
-      showToast(error.message, 'error');
+  const handleSaveAdminChanges = async () => {
+    const payload = {};
+    if (selectedDepartment !== complaint.department) {
+      payload.department = selectedDepartment;
     }
-  };
+    if (selectedStatus && selectedStatus !== complaint.status) {
+      payload.status = selectedStatus;
+    }
 
-  const handleUpvote = () => {
-    if (hasUpvoted) {
-      setUpvotesCount((prev) => prev - 1);
-      setHasUpvoted(false);
-      showToast('Confirmation removed.', 'info');
-    } else {
-      setUpvotesCount((prev) => prev + 1);
-      setHasUpvoted(true);
-      showToast('Thank you! Your civic confirmation reinforces priority triage.', 'success');
+    if (Object.keys(payload).length === 0) {
+      showToast('No changes to save.', 'info');
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      await updateAdminComplaint(complaint.id, payload);
+      showToast(`Complaint ${complaint.id} updated in database.`, 'success');
+    } catch (error) {
+      showToast(error.message || 'Could not save complaint changes.', 'error');
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -70,9 +88,10 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
     window.print();
   };
 
-  // Sample restored photo for resolved demonstration
-  const restoredPhoto = 'https://images.unsplash.com/photo-1541888946425-d0fbb1861593?w=800&auto=format&fit=crop&q=80';
-  const displayPhoto = activePhotoTab === 'restored' && complaint.status === 'Resolved' ? restoredPhoto : complaint.imageUrl;
+  const departmentChanged = selectedDepartment !== (complaint.department || 'Unassigned');
+  const statusChanged = Boolean(selectedStatus && selectedStatus !== complaint.status);
+  const hasUnsavedChanges = departmentChanged || statusChanged;
+  const isReassignment = Boolean(complaint.department && DEPARTMENTS.includes(complaint.department));
 
   return (
     <Modal
@@ -92,81 +111,117 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
       subtitle={`Lodged on ${complaint.formattedDate} • ${complaint.category}`}
     >
       <div className="space-y-6">
-        {/* Top Badges & Interactive Status Switcher */}
+        {/* Top Badges */}
         <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-slate-50 rounded-xl border border-slate-100">
           <div className="flex flex-wrap items-center gap-2.5">
             <StatusBadge status={complaint.status} size="lg" />
             <PriorityBadge priority={complaint.priority} size="lg" />
-            <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 bg-white px-2.5 py-1 rounded-md border border-slate-200">
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 bg-white px-2.5 py-1 rounded-md border border-slate-200">
               <Building2 className="w-3.5 h-3.5 text-slate-400" />
-              {complaint.department}
+              {complaint.department || 'Unassigned'}
             </span>
-          </div>
-
-          <div className="flex items-center gap-2 text-xs">
-            <span className="text-slate-500 font-medium">Simulate Stage:</span>
-            <select
-              value={complaint.status}
-              onChange={(e) => handleStatusChange(e.target.value)}
-              className="text-xs font-semibold text-navy-900 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 cursor-pointer shadow-xs"
-              aria-label="Update complaint status"
-            >
-              <option value="Submitted">Submitted</option>
-              <option value="Under Review">Under Review</option>
-              <option value="Assigned">Assigned</option>
-              <option value="In Progress">In Progress</option>
-              <option value="Resolved">Resolved</option>
-            </select>
           </div>
         </div>
 
+        {/* Admin-Only Assignment & Status Controls */}
+        {isAdmin && (
+          <div className="bg-navy-50/70 border border-navy-200/80 rounded-xl p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-navy-800" />
+                <h4 className="text-xs font-bold text-navy-950 uppercase tracking-wide">
+                  Admin Assignment &amp; Status
+                </h4>
+              </div>
+              {complaint.department && (
+                <span className="text-[11px] text-slate-500">
+                  Current: <strong className="text-slate-700">{complaint.department}</strong>
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 uppercase tracking-wider mb-1">
+                  {isReassignment ? 'Reassign Department' : 'Assign Department'}
+                </label>
+                <select
+                  value={selectedDepartment}
+                  onChange={(e) => setSelectedDepartment(e.target.value)}
+                  aria-label="Assign department"
+                  className="w-full text-xs font-semibold text-navy-900 bg-white border border-slate-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 cursor-pointer"
+                >
+                  <option value="Unassigned">Unassigned</option>
+                  {DEPARTMENTS.map((dept) => (
+                    <option key={dept} value={dept}>
+                      {dept}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 uppercase tracking-wider mb-1">
+                  Complaint Status
+                </label>
+                <select
+                  value={selectedStatus}
+                  onChange={(e) => setSelectedStatus(e.target.value)}
+                  aria-label="Update complaint status"
+                  className="w-full text-xs font-semibold text-navy-900 bg-white border border-slate-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500 cursor-pointer"
+                >
+                  {VALID_STATUSES.map((status) => (
+                    <option key={status} value={status}>
+                      {status}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleSaveAdminChanges}
+                disabled={isSaving || !hasUnsavedChanges}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-teal-500 hover:bg-teal-600 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-bold shadow-xs transition-colors"
+              >
+                {isSaving ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Saving...</span>
+                  </>
+                ) : (
+                  <>
+                    <Save className="w-3.5 h-3.5" />
+                    <span>Save Changes</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Media Preview & Core Info Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {/* Image Container with Before/After toggle if Resolved */}
-          <div className="space-y-2">
-            {complaint.status === 'Resolved' && (
-              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg text-xs font-semibold">
-                <button
-                  type="button"
-                  onClick={() => setActivePhotoTab('initial')}
-                  className={`flex-1 py-1 rounded-md transition-colors ${
-                    activePhotoTab === 'initial' ? 'bg-white text-navy-950 shadow-xs' : 'text-slate-500'
-                  }`}
-                >
-                  Reported Damage
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActivePhotoTab('restored')}
-                  className={`flex-1 py-1 rounded-md transition-colors ${
-                    activePhotoTab === 'restored' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-500'
-                  }`}
-                >
-                  Restored Site
-                </button>
+          {/* Image Container */}
+          <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100 aspect-video md:aspect-auto h-56 md:h-64 shadow-xs group">
+            {complaint.imageUrl ? (
+              <img
+                src={complaint.imageUrl}
+                alt={complaint.title}
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+              />
+            ) : (
+              <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-navy-50 to-teal-50 text-navy-400">
+                <MapPin className="w-8 h-8" />
+                <span className="text-xs font-medium">No photo attached</span>
               </div>
             )}
-
-            <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100 aspect-video md:aspect-auto h-56 md:h-64 shadow-xs group">
-              {displayPhoto ? (
-                <img
-                  src={displayPhoto}
-                  alt={complaint.title}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                />
-              ) : (
-                <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-navy-50 to-teal-50 text-navy-400">
-                  <MapPin className="w-8 h-8" />
-                  <span className="text-xs font-medium">No photo attached</span>
-                </div>
-              )}
+            {complaint.imageUrl && (
               <div className="absolute top-3 left-3 bg-navy-950/75 backdrop-blur-md text-white text-[11px] font-medium px-2.5 py-1 rounded-md flex items-center gap-1.5">
                 <Sparkles className="w-3 h-3 text-brand-300" />
-                {activePhotoTab === 'restored' && complaint.status === 'Resolved'
-                  ? 'Municipal Verification Photo'
-                  : 'Verified Geotagged Photo'}
+                Submitted Evidence Photo
               </div>
-            </div>
+            )}
           </div>
 
           {/* Location & Reporter Info */}
@@ -201,14 +256,20 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
               <div>
                 <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Citizen Reporter</h4>
                 <div className="mt-1 flex items-center gap-3 bg-white p-3 rounded-xl border border-slate-200">
-                  <img
-                    src={complaint.reporter?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150'}
-                    alt={complaint.reporter?.name}
-                    className="w-9 h-9 rounded-full object-cover border border-slate-100"
-                  />
-                  <div className="text-xs">
-                    <p className="font-semibold text-slate-900">{complaint.reporter?.name || 'Alex Morgan'}</p>
-                    <p className="text-slate-500">{complaint.reporter?.email || 'Verified CivicEye Citizen'}</p>
+                  {complaint.reporter?.avatar ? (
+                    <img
+                      src={complaint.reporter.avatar}
+                      alt={complaint.reporter?.name || 'Citizen Reporter'}
+                      className="w-9 h-9 rounded-full object-cover border border-slate-100"
+                    />
+                  ) : (
+                    <div className="w-9 h-9 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center border border-slate-200">
+                      <User className="w-4 h-4" />
+                    </div>
+                  )}
+                  <div className="text-xs min-w-0">
+                    <p className="font-semibold text-slate-900 truncate">{complaint.reporter?.name || 'CivicEye Citizen'}</p>
+                    <p className="text-slate-500 truncate">{complaint.reporter?.email || 'Verified CivicEye Citizen'}</p>
                   </div>
                 </div>
               </div>
@@ -217,26 +278,13 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
                 <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Assigned Field Unit</h4>
                 <p className="mt-1 text-xs font-medium text-slate-700 bg-slate-50 px-3 py-2 rounded-lg border border-slate-100 flex items-center gap-2">
                   <User className="w-3.5 h-3.5 text-brand-600" />
-                  {complaint.assignedOfficer || 'Rapid Response Team #3'}
+                  {complaint.assignedOfficer || 'Pending Assignment'}
                 </p>
               </div>
             </div>
 
             {/* Quick Actions Bar */}
             <div className="flex flex-wrap items-center gap-2 pt-2">
-              <button
-                type="button"
-                onClick={handleUpvote}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-all ${
-                  hasUpvoted
-                    ? 'bg-teal-50 border-teal-300 text-teal-700'
-                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <ThumbsUp className={`w-3.5 h-3.5 ${hasUpvoted ? 'fill-current' : ''}`} />
-                <span>{hasUpvoted ? 'Confirmed (+1)' : 'Confirm Issue'} ({upvotesCount})</span>
-              </button>
-
               <button
                 type="button"
                 onClick={handleCopyId}
@@ -313,21 +361,25 @@ export const ComplaintDetailsModal = ({ complaint, isOpen, onClose }) => {
         <div>
           <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">Resolution Progress Timeline</h4>
           <div className="relative pl-6 space-y-4 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200">
-            {complaint.timeline?.map((step, idx) => (
-              <div key={idx} className="relative flex items-start gap-3">
-                <span className="absolute -left-6 top-1 w-4 h-4 rounded-full border-2 border-white bg-teal-500 ring-2 ring-teal-100" />
-                <div className="flex-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-900">{step.status}</span>
-                    <span className="text-[11px] text-slate-400 flex items-center gap-1">
-                      <Clock className="w-3 h-3" />
-                      {step.date}
-                    </span>
+            {complaint.timeline?.length ? (
+              complaint.timeline.map((step, idx) => (
+                <div key={idx} className="relative flex items-start gap-3">
+                  <span className="absolute -left-6 top-1 w-4 h-4 rounded-full border-2 border-white bg-teal-500 ring-2 ring-teal-100" />
+                  <div className="flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-900">{step.status}</span>
+                      <span className="text-[11px] text-slate-400 flex items-center gap-1 whitespace-nowrap">
+                        <Clock className="w-3 h-3" />
+                        {step.date}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600 mt-0.5">{step.note}</p>
                   </div>
-                  <p className="text-xs text-slate-600 mt-0.5">{step.note}</p>
                 </div>
-              </div>
-            ))}
+              ))
+            ) : (
+              <p className="text-xs text-slate-400">No timeline entries recorded yet.</p>
+            )}
           </div>
         </div>
       </div>

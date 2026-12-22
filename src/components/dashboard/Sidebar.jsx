@@ -16,7 +16,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 
 export const Sidebar = ({ isOpen, onClose }) => {
-  const { user, logout } = useAuth();
+  const { user, isAdmin, logout } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -27,6 +27,7 @@ export const Sidebar = ({ isOpen, onClose }) => {
   };
 
   const navLinks = [
+    ...(isAdmin ? [{ to: '/admin', label: 'Admin Dashboard', icon: ShieldCheck }] : []),
     { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { to: '/report', label: 'Report an Issue', icon: PlusCircle, highlight: true },
     { to: '/my-complaints', label: 'My Complaints', icon: FileText },
@@ -116,14 +117,22 @@ export const Sidebar = ({ isOpen, onClose }) => {
         <div className="p-4 border-t border-slate-100">
           <div className="flex items-center justify-between gap-3 bg-slate-50 p-2.5 rounded-xl border border-slate-200/60 mb-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              <img
-                src={user?.avatar || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150"}
-                alt={user?.name}
-                className="w-8 h-8 rounded-full object-cover border border-white shadow-xs"
-              />
+              {user?.avatar ? (
+                <img
+                  src={user.avatar}
+                  alt={user?.name || 'User'}
+                  className="w-8 h-8 rounded-full object-cover border border-white shadow-xs"
+                />
+              ) : (
+                <div className="w-8 h-8 rounded-full bg-navy-100 text-navy-700 flex items-center justify-center border border-white shadow-xs">
+                  <User className="w-4 h-4" />
+                </div>
+              )}
               <div className="truncate">
-                <p className="text-xs font-bold text-slate-800 truncate">{user?.name || "Alex Morgan"}</p>
-                <p className="text-[11px] text-slate-500 truncate">{user?.ward || "Ward 7"}</p>
+                <p className="text-xs font-bold text-slate-800 truncate">{user?.name || 'Account'}</p>
+                <p className="text-[11px] text-slate-500 truncate">
+                  {isAdmin ? 'Administrator' : (user?.ward || 'Citizen')}
+                </p>
               </div>
             </div>
             <ShieldCheck className="w-4 h-4 text-brand-600 flex-shrink-0" />

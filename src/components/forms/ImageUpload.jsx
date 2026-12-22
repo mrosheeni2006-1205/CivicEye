@@ -1,28 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { UploadCloud, Image as ImageIcon, X, Sparkles, Check, RefreshCw } from 'lucide-react';
-
-const PRESET_SAMPLE_IMAGES = [
-  {
-    name: "Pothole Sample",
-    url: "https://images.unsplash.com/photo-1515162816999-a0c47dc192f7?w=800&auto=format&fit=crop&q=80",
-    categoryHint: "Road Damage"
-  },
-  {
-    name: "Waste Overflow Sample",
-    url: "https://images.unsplash.com/photo-1605600659908-0ef719419d41?w=800&auto=format&fit=crop&q=80",
-    categoryHint: "Garbage / Waste"
-  },
-  {
-    name: "Water Burst Sample",
-    url: "https://images.unsplash.com/photo-1584467735871-8e85353a8413?w=800&auto=format&fit=crop&q=80",
-    categoryHint: "Water Leakage"
-  },
-  {
-    name: "Broken Streetlamp",
-    url: "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=800&auto=format&fit=crop&q=80",
-    categoryHint: "Broken Streetlight"
-  }
-];
+import { UploadCloud, X, Sparkles, Check, RefreshCw } from 'lucide-react';
 
 export const ImageUpload = ({ imageUrl, onImageChange, onCategorySuggest, error }) => {
   const [isDragging, setIsDragging] = useState(false);
@@ -72,17 +49,6 @@ export const ImageUpload = ({ imageUrl, onImageChange, onCategorySuggest, error 
     if (e.target.files && e.target.files[0]) {
       processFile(e.target.files[0]);
     }
-  };
-
-  const handleSelectPreset = (preset) => {
-    setIsScanning(true);
-    onImageChange(preset.url);
-    if (onCategorySuggest && preset.categoryHint) {
-      onCategorySuggest(preset.categoryHint);
-    }
-    setTimeout(() => {
-      setIsScanning(false);
-    }, 600);
   };
 
   const handleRemove = () => {
@@ -190,24 +156,6 @@ export const ImageUpload = ({ imageUrl, onImageChange, onCategorySuggest, error 
           />
         </div>
       )}
-
-      {/* Quick Sample Presets for smooth testing & demoing */}
-      <div className="pt-1">
-        <p className="text-[11px] font-semibold text-slate-500 mb-2">Or choose a realistic civic photo demo:</p>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {PRESET_SAMPLE_IMAGES.map((preset) => (
-            <button
-              key={preset.name}
-              type="button"
-              onClick={() => handleSelectPreset(preset)}
-              className="flex items-center gap-2 p-1.5 rounded-lg border border-slate-200 hover:border-brand-300 bg-white hover:bg-brand-50/40 text-left transition-all"
-            >
-              <img src={preset.url} alt={preset.name} className="w-8 h-8 rounded-md object-cover flex-shrink-0" />
-              <span className="text-[11px] font-medium text-slate-700 truncate">{preset.name}</span>
-            </button>
-          ))}
-        </div>
-      </div>
 
       {error && <p className="text-xs text-rose-600 font-medium">{error}</p>}
     </div>

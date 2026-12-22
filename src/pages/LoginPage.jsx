@@ -4,6 +4,11 @@ import { Eye as EyeIcon, EyeOff, Lock, Mail, ArrowRight, ShieldCheck, Sparkles }
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 
+const DEMO_ACCOUNTS = {
+  citizen: { email: 'alex.morgan@civicmail.org', password: 'CitySafe2024!' },
+  admin: { email: 'admin@civiceye.gov', password: 'AdminSafe2024!' }
+};
+
 export const LoginPage = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -18,9 +23,10 @@ export const LoginPage = () => {
 
   const validate = () => {
     const errs = {};
-    if (!email.trim()) {
+    const normalizedEmail = email.trim();
+    if (!normalizedEmail) {
       errs.email = "Email address is required";
-    } else if (!/\S+@\S+\.\S+/.test(email)) {
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       errs.email = "Please enter a valid email format";
     }
 
@@ -34,27 +40,32 @@ export const LoginPage = () => {
     return Object.keys(errs).length === 0;
   };
 
+  const fillDemoAccount = (account) => {
+    setEmail(account.email);
+    setPassword(account.password);
+    setErrors({});
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!validate()) return;
 
     setIsSubmitting(true);
     try {
-      await login(email, password, rememberMe);
+      const signedInUser = await login(email.trim().toLowerCase(), password, rememberMe);
       setIsSubmitting(false);
-      showToast("Welcome back to CivicEye Citizen Portal!", "success");
-      navigate('/dashboard');
+      if (signedInUser?.role === 'admin') {
+        showToast("Welcome back, CivicEye Administrator!", "success");
+        navigate('/admin');
+      } else {
+        showToast("Welcome back to CivicEye Citizen Portal!", "success");
+        navigate('/dashboard');
+      }
     } catch (error) {
       showToast(error.message, "error");
     } finally {
       setIsSubmitting(false);
     }
-  };
-
-  const handleFillDemo = () => {
-    setEmail('alex.morgan@civicmail.org');
-    setPassword('CitySafe2024!');
-    setErrors({});
   };
 
   return (
@@ -72,19 +83,27 @@ export const LoginPage = () => {
           </p>
         </div>
 
-        {/* Demo Credentials Quick-Fill Pill */}
-        <div className="p-3 bg-brand-50/60 rounded-xl border border-brand-200/70 flex items-center justify-between text-xs">
+        <div className="p-3 bg-brand-50/60 rounded-xl border border-brand-200/70 flex items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2 text-brand-900">
             <Sparkles className="w-4 h-4 text-brand-600 flex-shrink-0" />
-            <span className="font-semibold">Portfolio Quick-Fill:</span>
+            <span className="font-semibold">Demo login:</span>
           </div>
-          <button
-            type="button"
-            onClick={handleFillDemo}
-            className="text-xs font-bold text-teal-600 hover:text-teal-700 underline underline-offset-2"
-          >
-            Auto-fill Demo
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => fillDemoAccount(DEMO_ACCOUNTS.citizen)}
+              className="font-bold text-teal-600 hover:text-teal-700 underline underline-offset-2"
+            >
+              Login as Citizen
+            </button>
+            <button
+              type="button"
+              onClick={() => fillDemoAccount(DEMO_ACCOUNTS.admin)}
+              className="font-bold text-teal-600 hover:text-teal-700 underline underline-offset-2"
+            >
+              Login as Admin
+            </button>
+          </div>
         </div>
 
         {/* Form */}
@@ -98,6 +117,8 @@ export const LoginPage = () => {
               <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5 pointer-events-none" />
               <input
                 type="email"
+                name="email"
+                autoComplete="username"
                 value={email}
                 onChange={(e) => {
                   setEmail(e.target.value);
@@ -126,6 +147,8 @@ export const LoginPage = () => {
               <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5 pointer-events-none" />
               <input
                 type={showPassword ? 'text' : 'password'}
+                name="password"
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => {
                   setPassword(e.target.value);

@@ -3,7 +3,7 @@ import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypt
 import { copyFile, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { INITIAL_COMPLAINTS } from './src/data/mockComplaints.js';
+import { DEPARTMENTS, normalizeDepartment, VALID_STATUSES } from './src/data/complaintConstants.js';
 import { createComplaintRecord } from './src/data/complaintFactory.js';
 import {
   computeHotspots,
@@ -29,15 +29,63 @@ const DEFAULT_USER = {
   avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
   joinDate: 'October 2023',
   citizenId: 'CIV-8921-OK',
+  role: 'citizen',
   notificationPrefs: { email: true, sms: false, aiUpdates: true }
 };
 
-const VALID_STATUSES = ['Submitted', 'Under Review', 'Assigned', 'In Progress', 'Resolved'];
+const DEFAULT_ADMIN = {
+  name: 'CivicEye Administrator',
+  email: 'admin@civiceye.gov',
+  phone: '+1 (555) 010-2026',
+  ward: 'Municipal Command Center',
+  address: 'City Hall Operations Desk',
+  avatar: 'https://images.unsplash.com/photo-1560250097-0b93528c311a?w=150&auto=format&fit=crop&q=80',
+  joinDate: 'October 2023',
+  citizenId: 'ADM-0001-CE',
+  role: 'admin',
+  notificationPrefs: { email: true, sms: false, aiUpdates: true }
+};
 
 const passwordHash = (password, salt) =>
   scryptSync(password, salt, 64).toString('hex');
 
-const publicUser = ({ passwordHash: _hash, salt: _salt, ...user }) => user;
+const normalizeEmail = (email) => String(email || '').trim().toLowerCase();
+
+const publicUser = ({ passwordHash: _hash, salt: _salt, ...user }) => ({
+  ...user,
+  role: user.role === 'admin' ? 'admin' : 'citizen'
+});
+
+const dedupeComplaints = (complaints = []) => {
+  const seen = new Set();
+  const unique = [];
+  for (const item of complaints) {
+    if (!item || !item.id || seen.has(item.id)) continue;
+    seen.add(item.id);
+    unique.push(item);
+  }
+  return unique;
+};
+
+const sortByNewest = (complaints = []) =>
+  [...complaints].sort((a, b) => {
+    const timeA = new Date(a.reportedDate || 0).getTime();
+    const timeB = new Date(b.reportedDate || 0).getTime();
+    return (Number.isFinite(timeB) ? timeB : 0) - (Number.isFinite(timeA) ? timeA : 0);
+  });
+
+const computeOverviewStats = (complaints = []) => {
+  const unique = dedupeComplaints(complaints);
+  const total = unique.length;
+  const pending = unique.filter((c) => c.status === 'Submitted' || c.status === 'Under Review').length;
+  const inProgress = unique.filter((c) => c.status === 'Assigned' || c.status === 'In Progress').length;
+  const resolved = unique.filter((c) => c.status === 'Resolved').length;
+  const highPriority = unique.filter((c) => c.priority === 'High' || c.priority === 'Critical').length;
+  return { total, pending, inProgress, resolved, highPriority };
+};
+
+const formatTimelineTimestamp = (date = new Date()) =>
+  `${date.toLocaleDateString('en-US', { month: 'short', day: '2-digit' })}, ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 
 const sanitizeComplaint = (complaint, user) =>
   user
@@ -51,6 +99,7 @@ const filterComplaints = (complaints, searchParams) => {
   const category = (searchParams.get('category') || '').trim();
   const priority = (searchParams.get('priority') || '').trim();
   const status = (searchParams.get('status') || '').trim();
+  const department = (searchParams.get('department') || '').trim();
   const query = (searchParams.get('search') || '').trim().toLowerCase();
 
   const lat = parseCoordinate(searchParams.get('lat'));
@@ -60,17 +109,20 @@ const filterComplaints = (complaints, searchParams) => {
   const radiusKm = rawRadius !== null && rawRadius > 0 ? Math.min(rawRadius, 500) : null;
   const sort = (searchParams.get('sort') || '').trim().toLowerCase();
 
-  let results = complaints.filter((item) => {
+  let results = dedupeComplaints(complaints).filter((item) => {
     const matchesCategory = !category || category === 'All Categories' || item.category === category;
     const matchesPriority = !priority || priority === 'All Priorities' || item.priority === priority;
     const matchesStatus = !status || status === 'All Statuses' || item.status === status;
+    const matchesDepartment = !department || department === 'All Departments' || item.department === department;
     const matchesSearch = !query ||
       String(item.title || '').toLowerCase().includes(query) ||
       String(item.id || '').toLowerCase().includes(query) ||
       String(item.location || '').toLowerCase().includes(query) ||
-      String(item.category || '').toLowerCase().includes(query);
+      String(item.category || '').toLowerCase().includes(query) ||
+      String(item.department || '').toLowerCase().includes(query) ||
+      String(item.reporter?.name || '').toLowerCase().includes(query);
 
-    return matchesCategory && matchesPriority && matchesStatus && matchesSearch;
+    return matchesCategory && matchesPriority && matchesStatus && matchesDepartment && matchesSearch;
   });
 
   if (hasOrigin) {
@@ -89,7 +141,11 @@ const filterComplaints = (complaints, searchParams) => {
 
     if (radiusKm !== null || sort === 'nearest') {
       results.sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
+    } else {
+      results = sortByNewest(results);
     }
+  } else {
+    results = sortByNewest(results);
   }
 
   return results;
@@ -158,17 +214,49 @@ const initialize = async () => {
     if (error.code !== 'ENOENT') throw error;
     database = {
       users: [],
-      complaints: structuredClone(INITIAL_COMPLAINTS)
+      complaints: []
     };
     shouldPersist = true;
   }
 
-  if (!database.users.some((user) => user.email === DEFAULT_USER.email)) {
+  const dedupedComplaints = dedupeComplaints(database.complaints);
+  if (dedupedComplaints.length !== database.complaints.length) {
+    database.complaints = dedupedComplaints;
+    shouldPersist = true;
+  }
+
+  for (const complaint of database.complaints) {
+    const normalizedDepartment = normalizeDepartment(complaint.department, complaint.category);
+    if (complaint.department !== normalizedDepartment) {
+      complaint.department = normalizedDepartment;
+      complaint.assignedOfficer = normalizedDepartment ? `${normalizedDepartment} Desk` : 'Pending Municipal Triage';
+      shouldPersist = true;
+    }
+  }
+
+  for (const user of database.users) {
+    if (user.role !== 'admin' && user.role !== 'citizen') {
+      user.role = 'citizen';
+      shouldPersist = true;
+    }
+  }
+
+  if (!database.users.some((user) => normalizeEmail(user.email) === DEFAULT_USER.email)) {
     const salt = randomBytes(16).toString('hex');
     database.users.push({
       ...DEFAULT_USER,
       salt,
       passwordHash: passwordHash('CitySafe2024!', salt)
+    });
+    shouldPersist = true;
+  }
+
+  if (!database.users.some((user) => normalizeEmail(user.email) === DEFAULT_ADMIN.email)) {
+    const salt = randomBytes(16).toString('hex');
+    database.users.push({
+      ...DEFAULT_ADMIN,
+      salt,
+      passwordHash: passwordHash('AdminSafe2024!', salt)
     });
     shouldPersist = true;
   }
@@ -190,6 +278,16 @@ const requireUser = (request, response) => {
   return user;
 };
 
+const requireAdmin = (request, response) => {
+  const user = requireUser(request, response);
+  if (!user) return undefined;
+  if (user.role !== 'admin') {
+    send(response, 403, { error: 'Administrator access is required for this action.' });
+    return undefined;
+  }
+  return user;
+};
+
 const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
@@ -203,7 +301,8 @@ const server = createServer(async (request, response) => {
 
     if (method === 'POST' && route === '/api/auth/login') {
       const { email, password } = await readBody(request);
-      const user = database.users.find((entry) => entry.email === String(email || '').trim().toLowerCase());
+      const normalizedEmail = normalizeEmail(email);
+      const user = database.users.find((entry) => normalizeEmail(entry.email) === normalizedEmail);
       const candidate = user ? Buffer.from(passwordHash(String(password || ''), user.salt), 'hex') : Buffer.alloc(64);
       const expected = user ? Buffer.from(user.passwordHash, 'hex') : Buffer.alloc(64);
       if (!user || candidate.length !== expected.length || !timingSafeEqual(candidate, expected)) {
@@ -218,7 +317,7 @@ const server = createServer(async (request, response) => {
 
     if (method === 'POST' && route === '/api/auth/register') {
       const { name, email, password } = await readBody(request);
-      const normalizedEmail = String(email || '').trim().toLowerCase();
+      const normalizedEmail = normalizeEmail(email);
       if (!String(name || '').trim() || !/^\S+@\S+\.\S+$/.test(normalizedEmail) || String(password || '').length < 6) {
         send(response, 400, { error: 'Provide a name, valid email, and password with at least 6 characters.' });
         return;
@@ -232,6 +331,7 @@ const server = createServer(async (request, response) => {
         ...DEFAULT_USER,
         name: String(name).trim(),
         email: normalizedEmail,
+        role: 'citizen',
         citizenId: `CIV-${Math.floor(1000 + Math.random() * 9000)}-NW`,
         joinDate: new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
         salt,
@@ -268,7 +368,7 @@ const server = createServer(async (request, response) => {
         send(response, 400, { error: 'Provide a name and a valid email address.' });
         return;
       }
-      if (database.users.some((entry) => entry.email === email && entry !== user)) {
+      if (database.users.some((entry) => normalizeEmail(entry.email) === email && entry !== user)) {
         send(response, 409, { error: 'That email address is already in use.' });
         return;
       }
@@ -289,6 +389,115 @@ const server = createServer(async (request, response) => {
       }
       await persist();
       send(response, 200, { user: publicUser(user) });
+      return;
+    }
+
+    if (method === 'GET' && route === '/api/stats') {
+      const overview = computeOverviewStats(database.complaints);
+      send(response, 200, {
+        stats: {
+          ...overview,
+          resolutionRate: overview.total > 0 ? Math.round((overview.resolved / overview.total) * 100) : 0
+        }
+      });
+      return;
+    }
+
+    if (method === 'GET' && route === '/api/admin/overview') {
+      const admin = requireAdmin(request, response);
+      if (!admin) return;
+      const overview = computeOverviewStats(database.complaints);
+      send(response, 200, { overview });
+      return;
+    }
+
+    if (method === 'GET' && route === '/api/admin/complaints') {
+      const admin = requireAdmin(request, response);
+      if (!admin) return;
+      const complaints = filterComplaints(database.complaints, url.searchParams);
+      send(response, 200, { complaints, total: complaints.length });
+      return;
+    }
+
+    const adminUpdateMatch = route.match(/^\/api\/admin\/complaints\/([^/]+)$/);
+    if (method === 'PATCH' && adminUpdateMatch) {
+      const admin = requireAdmin(request, response);
+      if (!admin) return;
+      const complaintId = decodeURIComponent(adminUpdateMatch[1]);
+      const complaint = database.complaints.find((entry) => entry.id === complaintId);
+      if (!complaint) {
+        send(response, 404, { error: 'Complaint not found.' });
+        return;
+      }
+
+      const body = await readBody(request);
+      const hasDepartment = body.department !== undefined;
+      const hasStatus = body.status !== undefined;
+
+      if (!hasDepartment && !hasStatus) {
+        send(response, 400, { error: 'Provide a department or status to update.' });
+        return;
+      }
+
+      if (hasDepartment && body.department !== null && body.department !== '' && body.department !== 'Unassigned' && !DEPARTMENTS.includes(body.department)) {
+        send(response, 400, { error: 'Please select a valid municipal department.' });
+        return;
+      }
+
+      if (hasStatus && !VALID_STATUSES.includes(body.status)) {
+        send(response, 400, { error: 'Unknown complaint status.' });
+        return;
+      }
+
+      if (!Array.isArray(complaint.timeline)) complaint.timeline = [];
+      const stamp = formatTimelineTimestamp();
+      const previousDepartment = complaint.department;
+      const previousStatus = complaint.status;
+      let changed = false;
+
+      const requestedDepartment = hasDepartment && body.department !== null && body.department !== '' && body.department !== 'Unassigned'
+        ? normalizeDepartment(body.department, complaint.category)
+        : 'Unassigned';
+
+      if (hasDepartment && requestedDepartment !== previousDepartment) {
+        complaint.department = requestedDepartment;
+        complaint.assignedOfficer = requestedDepartment === 'Unassigned'
+          ? 'Pending Municipal Triage'
+          : `${requestedDepartment} Desk`;
+        complaint.timeline.push({
+          date: stamp,
+          status: hasStatus ? body.status : (requestedDepartment !== 'Unassigned' && (previousStatus === 'Submitted' || previousStatus === 'Under Review') ? 'Assigned' : previousStatus),
+          note: requestedDepartment === 'Unassigned'
+            ? `Department assignment removed by ${admin.name}.`
+            : previousDepartment && previousDepartment !== 'Unassigned'
+              ? `Reassigned from ${previousDepartment} to ${requestedDepartment} by ${admin.name}.`
+              : `Assigned to ${requestedDepartment} by ${admin.name}.`
+        });
+        changed = true;
+      }
+
+      const nextStatus = hasStatus
+        ? body.status
+        : (hasDepartment && requestedDepartment !== previousDepartment && requestedDepartment !== 'Unassigned' && (previousStatus === 'Submitted' || previousStatus === 'Under Review')
+          ? 'Assigned'
+          : previousStatus);
+
+      if (nextStatus !== previousStatus) {
+        complaint.status = nextStatus;
+        if (hasStatus) {
+          complaint.timeline.push({
+            date: stamp,
+            status: nextStatus,
+            note: `Status updated from ${previousStatus} to ${nextStatus} by ${admin.name}.`
+          });
+        }
+        changed = true;
+      }
+
+      if (changed) {
+        await persist();
+      }
+      send(response, 200, { complaint, overview: computeOverviewStats(database.complaints) });
       return;
     }
 
@@ -439,8 +648,8 @@ const server = createServer(async (request, response) => {
 
     const statusMatch = route.match(/^\/api\/complaints\/([^/]+)\/status$/);
     if (method === 'PATCH' && statusMatch) {
-      const user = requireUser(request, response);
-      if (!user) return;
+      const admin = requireAdmin(request, response);
+      if (!admin) return;
       const complaint = database.complaints.find((entry) => entry.id === decodeURIComponent(statusMatch[1]));
       if (!complaint) {
         send(response, 404, { error: 'Complaint not found.' });
@@ -451,12 +660,12 @@ const server = createServer(async (request, response) => {
         send(response, 400, { error: 'Unknown complaint status.' });
         return;
       }
-      const now = new Date();
       complaint.status = status;
+      if (!Array.isArray(complaint.timeline)) complaint.timeline = [];
       complaint.timeline.push({
-        date: `${now.toLocaleDateString('en-US', { month: 'short', day: '2-digit' })}, ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+        date: formatTimelineTimestamp(),
         status,
-        note: `Status updated to ${status} by civic operations desk.`
+        note: `Status updated to ${status} by ${admin.name}.`
       });
       await persist();
       send(response, 200, { complaint });

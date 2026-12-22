@@ -16,7 +16,7 @@ import { LocationPickerMap } from '../components/map/LocationPickerMap';
 import { useComplaints } from '../context/ComplaintsContext';
 import { useToast } from '../context/ToastContext';
 import { useGeolocation } from '../hooks/useGeolocation';
-import { CATEGORIES } from '../data/mockComplaints';
+import { CATEGORIES } from '../data/complaintConstants';
 import { DEFAULT_MAP_CENTER, isValidCoordinates } from '../lib/geo';
 
 export const ReportIssuePage = () => {

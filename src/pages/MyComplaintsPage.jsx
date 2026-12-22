@@ -20,7 +20,7 @@ import { PriorityBadge } from '../components/common/PriorityBadge';
 import { SearchBar } from '../components/common/SearchBar';
 import { FilterDropdown } from '../components/common/FilterDropdown';
 import { ComplaintCard } from '../components/dashboard/ComplaintCard';
-import { CATEGORIES, STATUSES } from '../data/mockComplaints';
+import { CATEGORIES, STATUSES } from '../data/complaintConstants';
 import { useAuth } from '../context/AuthContext';
 
 export const MyComplaintsPage = () => {
@@ -34,9 +34,18 @@ export const MyComplaintsPage = () => {
   const [sortBy, setSortBy] = useState('newest'); // 'newest' | 'oldest'
   const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'table'
 
-  const filteredComplaints = useMemo(() => {
+  const myComplaints = useMemo(() => {
+    const seen = new Set();
     return complaints.filter((item) => {
+      if (!item?.id || seen.has(item.id)) return false;
       if (item.reporter?.email !== user?.email) return false;
+      seen.add(item.id);
+      return true;
+    });
+  }, [complaints, user?.email]);
+
+  const filteredComplaints = useMemo(() => {
+    return myComplaints.filter((item) => {
       // Search matching title, id, location, or description
       const query = searchQuery.toLowerCase().trim();
       const matchesSearch = !query ||
@@ -57,7 +66,7 @@ export const MyComplaintsPage = () => {
       const dateB = new Date(b.reportedDate).getTime();
       return sortBy === 'newest' ? dateB - dateA : dateA - dateB;
     });
-  }, [complaints, user?.email, searchQuery, selectedCategory, selectedStatus, sortBy]);
+  }, [myComplaints, searchQuery, selectedCategory, selectedStatus, sortBy]);
 
   return (
     <div className="space-y-6">
@@ -165,22 +174,36 @@ export const MyComplaintsPage = () => {
             <Inbox className="w-8 h-8" />
           </div>
           <div className="max-w-sm mx-auto">
-            <h3 className="text-base font-bold text-slate-800">No complaints found</h3>
+            <h3 className="text-base font-bold text-slate-800">
+              {myComplaints.length === 0 ? 'No complaints submitted yet' : 'No complaints found'}
+            </h3>
             <p className="text-xs text-slate-500 mt-1">
-              Try adjusting your search terms or filter selection to find what you are looking for.
+              {myComplaints.length === 0
+                ? 'Reports you submit through CivicEye will appear here with live tracking updates.'
+                : 'Try adjusting your search terms or filter selection to find what you are looking for.'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setSearchQuery('');
-              setSelectedCategory('All Categories');
-              setSelectedStatus('All Statuses');
-            }}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-brand-700 bg-brand-50 border border-brand-200 hover:bg-brand-100 transition-colors"
-          >
-            Reset Filters
-          </button>
+          {myComplaints.length === 0 ? (
+            <Link
+              to="/report"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-teal-500 hover:bg-teal-600 transition-colors"
+            >
+              <PlusCircle className="w-3.5 h-3.5" />
+              <span>Report New Issue</span>
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setSelectedCategory('All Categories');
+                setSelectedStatus('All Statuses');
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-brand-700 bg-brand-50 border border-brand-200 hover:bg-brand-100 transition-colors"
+            >
+              Reset Filters
+            </button>
+          )}
         </div>
       ) : viewMode === 'grid' ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

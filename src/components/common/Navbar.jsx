@@ -6,7 +6,7 @@ import { useAuth } from '../../context/AuthContext';
 export const Navbar = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, isAdmin, user } = useAuth();
 
   const isCurrent = (path) => location.pathname === path;
 
@@ -76,15 +76,21 @@ export const Navbar = () => {
                 <span>Report Issue</span>
               </Link>
               <Link
-                to="/dashboard"
+                to={isAdmin ? '/admin' : '/dashboard'}
                 className="flex items-center gap-2.5 pl-2 pr-3 py-1.5 rounded-xl border border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50 transition-all text-xs font-semibold text-slate-800 shadow-xs"
               >
-                <img
-                  src={user?.avatar || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150"}
-                  alt={user?.name}
-                  className="w-7 h-7 rounded-full object-cover"
-                />
-                <span>Dashboard</span>
+                {user?.avatar ? (
+                  <img
+                    src={user.avatar}
+                    alt={user?.name || 'User'}
+                    className="w-7 h-7 rounded-full object-cover"
+                  />
+                ) : (
+                  <div className="w-7 h-7 rounded-full bg-navy-100 text-navy-700 flex items-center justify-center">
+                    <User className="w-4 h-4" />
+                  </div>
+                )}
+                <span>{isAdmin ? 'Admin Console' : 'Dashboard'}</span>
               </Link>
             </div>
           ) : (
@@ -159,11 +165,11 @@ export const Navbar = () => {
                   Report an Issue
                 </Link>
                 <Link
-                  to="/dashboard"
+                  to={isAdmin ? '/admin' : '/dashboard'}
                   onClick={() => setMobileMenuOpen(false)}
                   className="w-full text-center py-2.5 rounded-xl border border-slate-200 font-semibold text-sm text-slate-800"
                 >
-                  Citizen Dashboard
+                  {isAdmin ? 'Admin Console' : 'Citizen Dashboard'}
                 </Link>
               </>
             ) : (

@@ -1,4 +1,5 @@
 import { isValidCoordinates, parseCoordinate } from '../lib/geo.js';
+import { normalizeDepartment } from './complaintConstants.js';
 
 const AI_CATEGORY_PRESETS = {
   'Road Damage': {
@@ -50,7 +51,7 @@ export const createComplaintRecord = (issue, reporter) => {
     month: 'short',
     day: '2-digit'
   })}, ${now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-  const department = preset.suggestedDepartment;
+  const department = normalizeDepartment(preset.suggestedDepartment, issue.category);
 
   const parsedLat = parseCoordinate(issue.latitude);
   const parsedLng = parseCoordinate(issue.longitude);

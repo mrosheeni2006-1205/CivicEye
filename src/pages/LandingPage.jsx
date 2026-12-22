@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { 
   PlusCircle, 
@@ -16,19 +16,43 @@ import {
   ArrowRight, 
   ShieldCheck, 
   Clock, 
-  Building2, 
   Activity,
-  Layers,
-  ChevronRight,
-  Eye
+  Layers
 } from 'lucide-react';
-import { DEMO_STATS } from '../data/mockComplaints';
 import { useComplaints } from '../context/ComplaintsContext';
 import { ComplaintCard } from '../components/dashboard/ComplaintCard';
 
 export const LandingPage = () => {
-  const { complaints, setSelectedComplaint } = useComplaints();
+  const { complaints, complaintsLoading, setSelectedComplaint, fetchPublicStats } = useComplaints();
+  const [stats, setStats] = useState({ total: 0, pending: 0, inProgress: 0, resolved: 0, highPriority: 0, resolutionRate: 0 });
+
+  useEffect(() => {
+    let active = true;
+    fetchPublicStats()
+      .then((res) => {
+        if (active && res?.stats) setStats(res.stats);
+      })
+      .catch(() => {
+        if (!active) return;
+        const total = complaints.length;
+        const resolved = complaints.filter((c) => c.status === 'Resolved').length;
+        const pending = complaints.filter((c) => c.status === 'Submitted' || c.status === 'Under Review').length;
+        const inProgress = complaints.filter((c) => c.status === 'Assigned' || c.status === 'In Progress').length;
+        const highPriority = complaints.filter((c) => c.priority === 'High' || c.priority === 'Critical').length;
+        setStats({
+          total,
+          pending,
+          inProgress,
+          resolved,
+          highPriority,
+          resolutionRate: total > 0 ? Math.round((resolved / total) * 100) : 0
+        });
+      });
+    return () => { active = false; };
+  }, [fetchPublicStats, complaints]);
+
   const showcaseComplaints = complaints.slice(0, 3);
+  const activeReports = stats.pending + stats.inProgress;
 
   const features = [
     {
@@ -151,7 +175,7 @@ export const LandingPage = () => {
                 </div>
                 <div className="flex items-center gap-1.5">
                   <Clock className="w-4 h-4 text-sky-600" />
-                  <span>36hr Average Resolution</span>
+                  <span>Real-Time Status Tracking</span>
                 </div>
               </div>
             </div>
@@ -185,17 +209,19 @@ export const LandingPage = () => {
                       </div>
                     </div>
 
-                    {/* Simulated Active Scanner Box */}
+                    {/* Live Grid Box */}
                     <div className="absolute bottom-4 left-4 right-4 bg-navy-950/85 backdrop-blur-md rounded-xl p-3 border border-white/10 text-white">
                       <div className="flex items-center justify-between text-xs">
                         <div className="flex items-center gap-2">
-                          <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
-                          <span className="font-semibold text-brand-300">Live AI Grid Analysis</span>
+                          <span className="w-2 h-2 rounded-full bg-cyan-400" />
+                          <span className="font-semibold text-brand-300">Live CivicEye Database</span>
                         </div>
-                        <span className="text-[10px] text-slate-300 font-mono">Ward 7 • Lat 37.77</span>
+                        <span className="text-[10px] text-slate-300 font-mono">{stats.total} Reports</span>
                       </div>
                       <p className="text-xs text-slate-200 mt-1 font-medium truncate">
-                        Detected: Pothole Hazard (4th Ave) → Priority: Critical
+                        {showcaseComplaints[0]
+                          ? `${showcaseComplaints[0].category}: ${showcaseComplaints[0].title}`
+                          : 'No active reports yet — submit the first issue'}
                       </p>
                     </div>
                   </div>
@@ -203,28 +229,28 @@ export const LandingPage = () => {
                   {/* Micro stat bar beneath image */}
                   <div className="mt-4 grid grid-cols-3 gap-2 text-center text-xs">
                     <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                      <p className="text-slate-400 text-[10px]">Active Ward Units</p>
-                      <p className="text-sm font-extrabold text-navy-950 mt-0.5">38 Units</p>
+                      <p className="text-slate-400 text-[10px]">Total</p>
+                      <p className="text-sm font-extrabold text-navy-950 mt-0.5">{stats.total}</p>
                     </div>
                     <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                      <p className="text-slate-400 text-[10px]">AI Accuracy</p>
-                      <p className="text-sm font-extrabold text-teal-600 mt-0.5">97.4%</p>
+                      <p className="text-slate-400 text-[10px]">Active</p>
+                      <p className="text-sm font-extrabold text-teal-600 mt-0.5">{activeReports}</p>
                     </div>
                     <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                      <p className="text-slate-400 text-[10px]">Avg Triage</p>
-                      <p className="text-sm font-extrabold text-navy-950 mt-0.5">1.8 min</p>
+                      <p className="text-slate-400 text-[10px]">Resolved</p>
+                      <p className="text-sm font-extrabold text-navy-950 mt-0.5">{stats.resolved}</p>
                     </div>
                   </div>
                 </div>
 
                 {/* Floating pill badge 1 */}
-                <div className="hidden sm:flex absolute -top-4 -right-4 bg-white/95 backdrop-blur-md p-3 rounded-2xl shadow-xl border border-slate-200/90 items-center gap-3 z-20 animate-pulse">
+                <div className="hidden sm:flex absolute -top-4 -right-4 bg-white/95 backdrop-blur-md p-3 rounded-2xl shadow-xl border border-slate-200/90 items-center gap-3 z-20">
                   <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
                     <CheckCircle2 className="w-5 h-5" />
                   </div>
                   <div className="text-left text-xs">
-                    <p className="font-bold text-slate-900">12,450+ Restored</p>
-                    <p className="text-[11px] text-slate-500">Verified by citizens</p>
+                    <p className="font-bold text-slate-900">{stats.resolved} Resolved</p>
+                    <p className="text-[11px] text-slate-500">{stats.resolutionRate}% completion rate</p>
                   </div>
                 </div>
 
@@ -245,7 +271,7 @@ export const LandingPage = () => {
         </div>
       </section>
 
-      {/* Demo Statistics Section */}
+      {/* Platform Statistics Section */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="bg-navy-950 rounded-3xl p-8 sm:p-12 text-white shadow-xl relative overflow-hidden">
           <div className="absolute top-0 right-0 w-96 h-96 bg-brand-500/10 rounded-full blur-3xl pointer-events-none" />
@@ -256,33 +282,33 @@ export const LandingPage = () => {
               <h2 className="text-2xl sm:text-3xl font-bold mt-1 text-white">Smart City Performance Statistics</h2>
             </div>
             <span className="text-xs font-semibold px-3 py-1 rounded-full bg-navy-800 text-slate-300 border border-navy-700 self-start md:self-auto">
-              Simulated Live Demo Feed
+              Live Database Metrics
             </span>
           </div>
 
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-8 pt-8">
             <div>
-              <p className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">{DEMO_STATS.totalReported}</p>
+              <p className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">{stats.total}</p>
               <p className="text-xs font-semibold text-brand-300 uppercase tracking-wider mt-1">Total Reported</p>
               <p className="text-xs text-slate-400 mt-1">Citizen reports registered</p>
             </div>
 
             <div>
-              <p className="text-3xl sm:text-4xl font-extrabold text-emerald-400 tracking-tight">{DEMO_STATS.resolvedCount}</p>
+              <p className="text-3xl sm:text-4xl font-extrabold text-emerald-400 tracking-tight">{stats.resolved}</p>
               <p className="text-xs font-semibold text-brand-300 uppercase tracking-wider mt-1">Issues Resolved</p>
-              <p className="text-xs text-slate-400 mt-1">{DEMO_STATS.resolutionRate} verified completion</p>
+              <p className="text-xs text-slate-400 mt-1">{stats.resolutionRate}% verified completion</p>
             </div>
 
             <div>
-              <p className="text-3xl sm:text-4xl font-extrabold text-amber-400 tracking-tight">{DEMO_STATS.activeReports}</p>
+              <p className="text-3xl sm:text-4xl font-extrabold text-amber-400 tracking-tight">{activeReports}</p>
               <p className="text-xs font-semibold text-brand-300 uppercase tracking-wider mt-1">Active Reports</p>
-              <p className="text-xs text-slate-400 mt-1">Currently in field triage</p>
+              <p className="text-xs text-slate-400 mt-1">Pending &amp; in progress</p>
             </div>
 
             <div>
-              <p className="text-3xl sm:text-4xl font-extrabold text-cyan-400 tracking-tight">{DEMO_STATS.avgResolutionHours}</p>
-              <p className="text-xs font-semibold text-brand-300 uppercase tracking-wider mt-1">Avg Resolution Time</p>
-              <p className="text-xs text-slate-400 mt-1">From intake to site repair</p>
+              <p className="text-3xl sm:text-4xl font-extrabold text-cyan-400 tracking-tight">{stats.highPriority}</p>
+              <p className="text-xs font-semibold text-brand-300 uppercase tracking-wider mt-1">High Priority</p>
+              <p className="text-xs text-slate-400 mt-1">High &amp; critical severity</p>
             </div>
           </div>
         </div>
@@ -396,15 +422,22 @@ export const LandingPage = () => {
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {showcaseComplaints.map((item) => (
-            <ComplaintCard
-              key={item.id}
-              complaint={item}
-              onClick={() => setSelectedComplaint(item)}
-            />
-          ))}
-        </div>
+        {!complaintsLoading && showcaseComplaints.length === 0 ? (
+          <div className="bg-white rounded-3xl p-12 text-center border border-slate-200/90 shadow-subtle">
+            <p className="text-sm font-bold text-slate-800">No community reports submitted yet</p>
+            <p className="text-xs text-slate-500 mt-1">Real reports submitted by citizens will appear here automatically.</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {showcaseComplaints.map((item) => (
+              <ComplaintCard
+                key={item.id}
+                complaint={item}
+                onClick={() => setSelectedComplaint(item)}
+              />
+            ))}
+          </div>
+        )}
       </section>
 
       {/* CTA Section */}

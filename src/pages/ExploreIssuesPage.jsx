@@ -20,7 +20,7 @@ import { ComplaintCard } from '../components/dashboard/ComplaintCard';
 import { CivicIssueMap } from '../components/map/CivicIssueMap';
 import { NearbyComplaintsPanel } from '../components/map/NearbyComplaintsPanel';
 import { HotspotPanel } from '../components/map/HotspotPanel';
-import { CATEGORIES, PRIORITIES, STATUSES } from '../data/mockComplaints';
+import { CATEGORIES, PRIORITIES, STATUSES } from '../data/complaintConstants';
 
 const RADIUS_OPTIONS = [1, 2, 5, 10, 25];
 
@@ -550,8 +550,14 @@ export const ExploreIssuesPage = () => {
           </div>
         ) : filteredComplaints.length === 0 ? (
           <div className="bg-white rounded-3xl p-12 text-center border border-slate-200/90 shadow-subtle">
-            <p className="text-sm font-semibold text-slate-700">No issues match the selected criteria.</p>
-            <p className="text-xs text-slate-400 mt-1">Try clearing filters or expanding the Near Me radius.</p>
+            <p className="text-sm font-semibold text-slate-700">
+              {hasActiveFilters ? 'No issues match the selected criteria.' : 'No complaints submitted yet.'}
+            </p>
+            <p className="text-xs text-slate-400 mt-1">
+              {hasActiveFilters
+                ? 'Try clearing filters or expanding the Near Me radius.'
+                : 'Submitted complaints with GPS coordinates will appear on the map automatically.'}
+            </p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

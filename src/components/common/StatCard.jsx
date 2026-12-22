@@ -27,6 +27,11 @@ export const StatCard = ({ title, value, subtitle, icon: Icon, trend, color = 'n
       iconBg: 'bg-emerald-50 text-emerald-600 border-emerald-100',
       borderHover: 'hover:border-emerald-300',
       badge: 'bg-emerald-50 text-emerald-700'
+    },
+    rose: {
+      iconBg: 'bg-rose-50 text-rose-600 border-rose-100',
+      borderHover: 'hover:border-rose-300',
+      badge: 'bg-rose-50 text-rose-700'
     }
   };
 

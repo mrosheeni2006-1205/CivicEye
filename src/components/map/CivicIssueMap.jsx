@@ -455,9 +455,9 @@ export const CivicIssueMap = ({
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-[420] p-4">
             <div className="bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl px-5 py-4 shadow-lg text-center max-w-xs">
               <MapIcon className="w-6 h-6 text-slate-400 mx-auto mb-1.5" />
-              <p className="text-xs font-bold text-slate-800">No complaints match your filters</p>
+              <p className="text-xs font-bold text-slate-800">No complaints to display on map</p>
               <p className="text-[11px] text-slate-500 mt-0.5">
-                Adjust category, severity, status, or expand the distance radius.
+                Adjust your filters or submit a complaint with GPS coordinates.
               </p>
             </div>
           </div>

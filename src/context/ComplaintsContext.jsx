@@ -3,6 +3,17 @@ import { apiRequest } from '../lib/api';
 import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
 
+const dedupeComplaints = (list = []) => {
+  const seen = new Set();
+  const unique = [];
+  for (const item of list) {
+    if (!item || !item.id || seen.has(item.id)) continue;
+    seen.add(item.id);
+    unique.push(item);
+  }
+  return unique;
+};
+
 const ComplaintsContext = createContext(null);
 
 const buildQueryString = (params = {}) => {
@@ -31,7 +42,7 @@ export const ComplaintsProvider = ({ children }) => {
     try {
       const result = await apiRequest('/complaints');
       if (currentRequestId === requestId.current) {
-        setComplaints(result.complaints || []);
+        setComplaints(dedupeComplaints(result.complaints || []));
       }
     } catch (error) {
       if (currentRequestId !== requestId.current) return;
@@ -65,12 +76,40 @@ export const ComplaintsProvider = ({ children }) => {
     return apiRequest(`/geocode/reverse${buildQueryString({ lat, lng })}`);
   }, []);
 
+  const fetchPublicStats = useCallback(async () => {
+    return apiRequest('/stats');
+  }, []);
+
+  const fetchAdminOverview = useCallback(async () => {
+    return apiRequest('/admin/overview');
+  }, []);
+
+  const fetchAdminComplaints = useCallback(async (params = {}) => {
+    return apiRequest(`/admin/complaints${buildQueryString(params)}`);
+  }, []);
+
+  const updateAdminComplaint = useCallback(async (id, payload) => {
+    const result = await apiRequest(`/admin/complaints/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: payload
+    });
+    setComplaints((previous) =>
+      dedupeComplaints(previous.map((item) => (item.id === id ? result.complaint : item)))
+    );
+    setSelectedComplaint((current) =>
+      current?.id === id ? result.complaint : current
+    );
+    return result;
+  }, []);
+
   const addComplaint = async (newIssue) => {
     const result = await apiRequest('/complaints', {
       method: 'POST',
       body: newIssue
     });
-    setComplaints((previous) => [result.complaint, ...previous]);
+    setComplaints((previous) =>
+      dedupeComplaints([result.complaint, ...previous])
+    );
     return result.complaint;
   };
 
@@ -79,9 +118,9 @@ export const ComplaintsProvider = ({ children }) => {
       method: 'PATCH',
       body: { status: newStatus }
     });
-    setComplaints((previous) => previous.map((item) =>
-      item.id === id ? result.complaint : item
-    ));
+    setComplaints((previous) =>
+      dedupeComplaints(previous.map((item) => (item.id === id ? result.complaint : item)))
+    );
     setSelectedComplaint((current) =>
       current?.id === id ? result.complaint : current
     );
@@ -102,7 +141,11 @@ export const ComplaintsProvider = ({ children }) => {
         fetchFilteredComplaints,
         fetchNearbyComplaints,
         fetchHotspots,
-        reverseGeocode
+        reverseGeocode,
+        fetchPublicStats,
+        fetchAdminOverview,
+        fetchAdminComplaints,
+        updateAdminComplaint
       }}
     >
       {children}

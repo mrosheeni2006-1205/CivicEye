@@ -22,12 +22,12 @@ export const ProfilePage = () => {
 
   const [isEditing, setIsEditing] = useState(false);
   const [formData, setFormData] = useState({
-    name: user?.name || "Alex Morgan",
-    email: user?.email || "alex.morgan@civicmail.org",
-    phone: user?.phone || "+1 (555) 234-5678",
-    ward: user?.ward || "Ward 7 - Metro Central",
-    address: user?.address || "742 Evergreen Terrace, Sector 4",
-    avatar: user?.avatar || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150"
+    name: user?.name || '',
+    email: user?.email || '',
+    phone: user?.phone || '',
+    ward: user?.ward || '',
+    address: user?.address || '',
+    avatar: user?.avatar || ''
   });
 
   const [notifications, setNotifications] = useState({
@@ -76,11 +76,17 @@ export const ProfilePage = () => {
       <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/90 shadow-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-6">
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5">
           <div className="relative">
-            <img
-              src={formData.avatar}
-              alt={formData.name}
-              className="w-20 h-20 rounded-2xl object-cover border-2 border-brand-500 shadow-md"
-            />
+            {formData.avatar ? (
+              <img
+                src={formData.avatar}
+                alt={formData.name || 'User'}
+                className="w-20 h-20 rounded-2xl object-cover border-2 border-brand-500 shadow-md"
+              />
+            ) : (
+              <div className="w-20 h-20 rounded-2xl bg-navy-100 text-navy-700 flex items-center justify-center border-2 border-brand-500 shadow-md">
+                <User className="w-8 h-8" />
+              </div>
+            )}
             <span className="absolute -bottom-1.5 -right-1.5 w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center border-2 border-white shadow-xs">
               <Check className="w-3.5 h-3.5" />
             </span>
@@ -89,19 +95,19 @@ export const ProfilePage = () => {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-xl sm:text-2xl font-extrabold text-navy-950 tracking-tight">
-                {user?.name || "Alex Morgan"}
+                {user?.name || 'CivicEye User'}
               </h1>
               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-800 bg-brand-50 border border-brand-200 px-2 py-0.5 rounded-full">
                 <ShieldCheck className="w-3 h-3 text-brand-600" />
-                Verified Citizen
+                {user?.role === 'admin' ? 'Administrator' : 'Verified Citizen'}
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-1 flex items-center gap-2">
               <Mail className="w-3.5 h-3.5" />
-              <span>{user?.email || "alex.morgan@civicmail.org"}</span>
+              <span>{user?.email || '—'}</span>
               <span>•</span>
               <Building2 className="w-3.5 h-3.5 text-slate-400" />
-              <span>{user?.ward || "Ward 7"}</span>
+              <span>{user?.ward || 'Unassigned Ward'}</span>
             </p>
           </div>
         </div>

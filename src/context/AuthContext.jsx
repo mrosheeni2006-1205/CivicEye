@@ -2,22 +2,10 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { apiRequest, clearAuthToken, getAuthToken, saveAuthToken } from '../lib/api';
 import { useToast } from './ToastContext';
 
-const DEFAULT_USER = {
-  name: 'Alex Morgan',
-  email: 'alex.morgan@civicmail.org',
-  phone: '+1 (555) 234-5678',
-  ward: 'Ward 7 - Metro Central',
-  address: '742 Evergreen Terrace, Sector 4',
-  avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-  joinDate: 'October 2023',
-  citizenId: 'CIV-8921-OK',
-  notificationPrefs: { email: true, sms: false, aiUpdates: true }
-};
-
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(DEFAULT_USER);
+  const [user, setUser] = useState(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [authLoading, setAuthLoading] = useState(Boolean(getAuthToken()));
   const { showToast } = useToast();
@@ -78,12 +66,14 @@ export const AuthProvider = ({ children }) => {
     } finally {
       clearAuthToken();
       setIsAuthenticated(false);
-      setUser(DEFAULT_USER);
+      setUser(null);
     }
   };
 
+  const isAdmin = isAuthenticated && user?.role === 'admin';
+
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated, authLoading, login, register, updateProfile, logout }}>
+    <AuthContext.Provider value={{ user, isAuthenticated, isAdmin, authLoading, login, register, updateProfile, logout }}>
       {children}
     </AuthContext.Provider>
   );
