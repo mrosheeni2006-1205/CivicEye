@@ -417,7 +417,7 @@ const verifyRepairWithGemini = async (complaint) => {
   let upstream;
   try {
     upstream = await fetch(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent',
       {
         method: 'POST',
         headers: {
@@ -460,7 +460,7 @@ const verifyRepairWithGemini = async (complaint) => {
             }
           }
         }),
-        signal: AbortSignal.timeout(30000)
+        signal: AbortSignal.timeout(45000)
       }
     );
   } catch (error) {
