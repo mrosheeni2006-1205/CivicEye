@@ -17,7 +17,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 
-export const Sidebar = ({ isOpen, onClose }) => {
+export const Sidebar = ({ isOpen, isDesktopCollapsed = false, onClose }) => {
   const { user, isAdmin, logout } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -31,11 +31,11 @@ export const Sidebar = ({ isOpen, onClose }) => {
 
   const navLinks = isAdmin
     ? [
-      { to: '/admin#dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { to: '/admin#complaints', label: 'All Complaints', icon: FileText },
-      { to: '/admin#departments', label: 'Department Management', icon: Building2 },
-      { to: '/admin#verification', label: 'AI Verification', icon: ShieldCheck },
-      { to: '/admin#analytics', label: 'Analytics', icon: BarChart3 }
+      { to: '/admin', label: 'Dashboard', icon: LayoutDashboard },
+      { to: '/admin/complaints', label: 'Complaints', icon: FileText },
+      { to: '/admin/departments', label: 'Department Management', icon: Building2 },
+      { to: '/admin/verification', label: 'AI Verification', icon: ShieldCheck },
+      { to: '/admin/analytics', label: 'Analytics', icon: BarChart3 }
     ]
     : [
       { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -47,9 +47,8 @@ export const Sidebar = ({ isOpen, onClose }) => {
 
   const isLinkActive = (item) => {
     if (!isAdmin) return location.pathname === item.to;
-    const targetHash = item.to.slice('/admin'.length);
-    return location.pathname === '/admin' &&
-      (location.hash === targetHash || (!location.hash && targetHash === '#dashboard'));
+    if (item.to === '/admin/complaints' && location.pathname === '/admin/duplicates') return true;
+    return location.pathname === item.to;
   };
 
   return (
@@ -64,9 +63,9 @@ export const Sidebar = ({ isOpen, onClose }) => {
 
       {/* Sidebar Container */}
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-50 w-64 bg-white border-r border-slate-200 flex flex-col justify-between transition-transform duration-300 ease-in-out lg:translate-x-0 ${
+        className={`fixed top-0 bottom-0 left-0 z-50 w-64 bg-white border-r border-slate-200 flex flex-col justify-between transition-transform duration-300 ease-in-out ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
+        } ${isDesktopCollapsed ? 'lg:-translate-x-full' : 'lg:translate-x-0'}`}
       >
         <div>
           {/* Sidebar Header */}

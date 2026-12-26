@@ -39,8 +39,8 @@ export const DashboardHeader = ({ onOpenSidebar, title = 'Citizen Dashboard' }) 
       <div className="flex items-center gap-4">
         <button
           onClick={onOpenSidebar}
-          className="lg:hidden p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl"
-          aria-label="Open sidebar menu"
+          className={`${isAdmin ? '' : 'lg:hidden'} p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl`}
+          aria-label={isAdmin ? 'Toggle sidebar menu' : 'Open sidebar menu'}
         >
           <Menu className="w-5 h-5" />
         </button>

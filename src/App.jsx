@@ -53,7 +53,39 @@ export function App() {
                   path="/admin"
                   element={
                     <AdminRoute>
-                      <AdminDashboardPage />
+                      <AdminDashboardPage section="dashboard" />
+                    </AdminRoute>
+                  }
+                />
+                <Route
+                  path="/admin/complaints"
+                  element={
+                    <AdminRoute>
+                      <AdminDashboardPage section="complaints" />
+                    </AdminRoute>
+                  }
+                />
+                <Route
+                  path="/admin/departments"
+                  element={
+                    <AdminRoute>
+                      <AdminDashboardPage section="departments" />
+                    </AdminRoute>
+                  }
+                />
+                <Route
+                  path="/admin/verification"
+                  element={
+                    <AdminRoute>
+                      <AdminDashboardPage section="verification" />
+                    </AdminRoute>
+                  }
+                />
+                <Route
+                  path="/admin/analytics"
+                  element={
+                    <AdminRoute>
+                      <AdminDashboardPage section="analytics" />
                     </AdminRoute>
                   }
                 />
